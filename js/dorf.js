@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { setupTogether } from './together.js';
+import { makePaint } from './paint.js';
 import { U, MOODS, NOISE_GLSL, installFog, makeSky, makePost, leafTexture, leafMaterial, clumpGeometry, grassMaterial, makeRng } from './look.js';
 
 // Dorfstraße 2 im neuen Look: dieselben Messdaten wie das Diorama (data/dorfstrasse-2.json),
@@ -89,6 +90,7 @@ function weathered(material, roof = false, foot = false) {
 let M;
 const terrainTris = [];
 const solids = [];
+const tops = new Map();     // Grundriss → höchster Dachpunkt (für Farbbälle)
 let groundLevel = 0;
 const lampGlow = [];
 let grass = null;
@@ -173,6 +175,9 @@ function buildHouses() {
     put('w' + (b.wallTone ? COLORS.walls[b.wallTone] : nb), b.wall, low);
     put('r' + (b.roofTone ? COLORS.roofs[b.roofTone] : COLORS.roof), b.roof);
     solids.push(b.foot);
+    let top = -Infinity;
+    for (let i = 1; i < b.roof.length; i += 3) top = Math.max(top, b.roof[i]);
+    tops.set(b.foot, top);
   }
   for (const [key, pos] of buckets) {
     const g = new THREE.BufferGeometry();
@@ -667,6 +672,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyU') overview();
   if (e.code === 'KeyL') $('btn-mood').click();
   if (e.code === 'KeyG') $('btn-quality').click();
+  if (e.code === 'KeyR') randomSpot();
+  if (e.code === 'KeyE') fire();
   if (e.code === 'Space' && !player.fly && player.onGround) { player.vy = JUMP; player.onGround = false; }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -691,6 +698,7 @@ function turn(dx, dy) {
   look.pitch = THREE.MathUtils.clamp(look.pitch - dy, -1.5, 1.5);
 }
 canvas.addEventListener('click', () => { if (!isTouch && !locked) canvas.requestPointerLock(); });
+canvas.addEventListener('mousedown', (e) => { if (locked && e.button === 0) fire(); });
 
 // Touch: linke Seite = gehen (wenig schieben = gehen, ganz = rennen), rechte Seite = umsehen
 const touches = new Map();
@@ -724,11 +732,11 @@ function update(dt) {
   player.yaw = damp(player.yaw, look.yaw, k, dt);
   player.pitch = damp(player.pitch, look.pitch, k, dt);
 
-  let mx = joy.x, mz = -joy.y;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  let mx = dead ? 0 : joy.x, mz = dead ? 0 : -joy.y;
+  if (!dead && (keys.has('KeyW') || keys.has('ArrowUp'))) mz += 1;
+  if (!dead && (keys.has('KeyS') || keys.has('ArrowDown'))) mz -= 1;
+  if (!dead && (keys.has('KeyA') || keys.has('ArrowLeft'))) mx -= 1;
+  if (!dead && (keys.has('KeyD') || keys.has('ArrowRight'))) mx += 1;
   const push = Math.min(1, Math.hypot(mx, mz));
   const fast = keys.has('ShiftLeft') || keys.has('ShiftRight') || (isTouch && Math.hypot(joy.x, joy.y) > 0.92);
   const speed = player.fly ? FLY * (fast ? 3 : 1) : fast ? RUN : WALK;
@@ -861,6 +869,8 @@ renderer.setAnimationLoop(() => {
   U.time.value = clock.elapsedTime;
   update(dt);
   together.update(dt, performance.now());
+  paint.update(dt, bob, together.targets(), (id) => together.hit(id));
+  $('cross').classList.toggle('hidden', !$('start').classList.contains('hidden'));
   scene.fog.near = clock.elapsedTime * 0.6;         // Wind im Nebel
   if (grass && (frame % 4 === 0 || moved2(player.pos))) grass.update(player.pos.x, player.pos.z);
   renderer.setRenderTarget(post.target);
@@ -868,6 +878,50 @@ renderer.setAnimationLoop(() => {
   post.render(clock.elapsedTime);
   if (frame++ % 3 === 0) drawMinimap();
 });
+
+// ---------- Zufallsort, Farbstock, Treffer ----------
+function randomSpot() {
+  if (!M) return;
+  const xs = M.area.map((p) => p[0]), zs = M.area.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  for (let i = 0; i < 400; i++) {
+    const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
+    // nicht direkt am Rand des Dioramas
+    if (walkable(x, z) && walkable(x + 3, z) && walkable(x - 3, z) && walkable(x, z + 3) && walkable(x, z - 3)) {
+      teleport(x, z, Math.random() * Math.PI * 2, -3 * DEG);
+      return;
+    }
+  }
+}
+function blocked(x, y, z) {
+  for (const f of solids) if (inBox(f, x, z) && y < tops.get(f) && pointInPoly(x, z, f)) return true;
+  return false;
+}
+const paint = makePaint({ scene, camera, groundAt, blocked });
+let dead = false, lastShot = 0;
+function fire() {
+  if (dead || !M || !$('start').classList.contains('hidden')) return;
+  const now = performance.now();
+  if (now - lastShot < 220) return;
+  lastShot = now;
+  const s = paint.shoot();
+  together.shot(s.o, s.v);
+}
+function feed(text) {
+  const el = document.createElement('div');
+  el.textContent = text;
+  $('feed').prepend(el);
+  setTimeout(() => el.classList.add('out'), 3500);
+  setTimeout(() => el.remove(), 4200);
+}
+function killedBy(byName) {
+  dead = true;
+  $('hit').classList.remove('hidden');
+  $('hit-text').textContent = `Getroffen von ${byName}!`;
+  setTimeout(() => { dead = false; $('hit').classList.add('hidden'); randomSpot(); }, 2500);
+}
+$('btn-random-spot').onclick = randomSpot;
+$('btn-fire').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
 
 // Startpunkte für den gemeinsamen Spaziergang; jede Person steht ein Stück neben der vorigen
 function spawnAt(kind, slot) {
@@ -888,11 +942,16 @@ const together = setupTogether({
   getMood: () => moodIx,
   setMood: (i) => { if (MOODS[i] && i !== moodIx) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
   start: (spawn, slot) => { if (spawn && M) spawnAt(spawn, slot); enterWorld(); },
+  onShot: (o, v) => paint.fire(o, v),
+  onKilled: (by, target, byName, targetName, meHit) => {
+    feed(`${byName} hat ${targetName} getroffen`);
+    if (meHit) killedBy(byName);
+  },
   teleport: (x, z, yaw) => { if (walkable(x, z)) teleport(x, z, yaw, 0); else if (walkable(x - 2.4, z - 2.4)) teleport(x - 2.4, z - 2.4, yaw, 0); },
 });
 $('btn-together').onclick = () => { together.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
 
-window.pinnow = { tg: together, player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };
+window.pinnow = { tg: together, look, fire, randomSpot, player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };
 
 load().catch((err) => {
   console.error(err);

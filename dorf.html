@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Pinnow · Dorfstraße 2</title>
-<link rel="stylesheet" href="css/style.css?v=12">
+<link rel="stylesheet" href="css/style.css?v=13">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -28,6 +28,7 @@
   <button id="btn-home" title="Zur Terrasse (H)">🏠</button>
   <button id="btn-mood" title="Stimmung wechseln (L)">☀ Stimmung</button>
   <button id="btn-quality" title="Grafik leicht/stark (G)">◆ Grafik</button>
+  <button id="btn-random-spot" title="An einen zufälligen Ort springen (R)">🎲 Zufallsort <kbd>R</kbd></button>
   <button id="btn-together" title="Zusammen laufen">👥 Zusammen</button>
   <button id="btn-help" title="Hilfe">?</button>
   <a class="btn" href="./" title="Zur Auswahl">☰</a>
@@ -86,16 +87,23 @@
 
   <details id="help">
     <summary>Steuerung</summary>
-    <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>F</kbd> fliegen (<kbd>Leertaste</kbd>/<kbd>C</kbd> hoch/runter), <kbd>H</kbd> zur Terrasse, <kbd>U</kbd> Übersicht, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik leicht/stark, <kbd>Esc</kbd> Maus freigeben (dann 👥 für die Lobby).</p>
-    <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen.</p>
+    <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>F</kbd> fliegen (<kbd>Leertaste</kbd>/<kbd>C</kbd> hoch/runter), <kbd>H</kbd> zur Terrasse, <kbd>U</kbd> Übersicht, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik leicht/stark, <kbd>R</kbd> Zufallsort, <b>Klick</b> oder <kbd>E</kbd> Farbball schießen, <kbd>Esc</kbd> Maus freigeben (dann 👥 für die Lobby).</p>
+    <p><b>Farbstock:</b> Wer einen roten Farbball abbekommt, ist getroffen und taucht nach kurzer Zeit an einem zufälligen Ort wieder auf. Die Liste oben links zählt die Treffer.</p>
+    <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen, 🔴 = schießen.</p>
     <p><b>Zusammen:</b> Die Browser verbinden sich direkt (WebRTC über PeerJS), ohne eigenen Server. Der Browser des Gastgebers muss offen bleiben.</p>
   </details>
   <p class="small"><a href="./">← Zur Auswahl</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
 </div>
 
+<div id="scores" class="hidden"></div>
+<div id="feed"></div>
+<div id="cross" class="hidden"></div>
+<div id="hit" class="hidden"><div id="hit-text"></div><div class="small">Gleich geht's an einem zufälligen Ort weiter …</div></div>
+<button id="btn-fire" title="Schießen">🔴</button>
+
 <div id="joystick"><div id="stick"></div></div>
 <div id="attribution">Daten: © GeoBasis-DE/M-V 2026, <a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV</a> · 3D: three.js</div>
 
-<script type="module" src="js/dorf.js?v=3"></script>
+<script type="module" src="js/dorf.js?v=4"></script>
 </body>
 </html>

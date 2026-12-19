@@ -96,3 +96,27 @@ body.dorf.invited #btn-start { background: rgba(255,255,255,0.12); color: var(--
 #lobby-players .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
 #start details { margin-top: 10px; color: var(--muted); }
 #start details summary { cursor: pointer; }
+
+/* Farbstock: Fadenkreuz, Trefferliste, Meldungen, Treffer-Anzeige */
+#toolbar kbd { font-size: 11px; padding: 0 4px; opacity: 0.8; }
+#cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: rgba(255,255,255,0.9); box-shadow: 0 0 0 1.5px rgba(0,0,0,0.5); z-index: 4; pointer-events: none; }
+#scores { position: fixed; left: 12px; top: 52px; z-index: 5; min-width: 170px; padding: 8px 10px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line); font-size: 13px; pointer-events: none; }
+#scores .h { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+#scores .r { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+#scores .r.me .n { font-weight: 700; }
+#scores .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scores .d { color: var(--muted); font-size: 11px; min-width: 24px; text-align: right; }
+#scores .dot, #lobby-players .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+#lobby-players .sc { color: var(--muted); font-size: 12px; margin-left: 6px; }
+#feed { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 7; display: flex; flex-direction: column; gap: 4px; align-items: center; pointer-events: none; }
+#feed div { background: rgba(196,17,12,0.85); color: #fff; padding: 4px 12px; border-radius: 99px; font-weight: 600; font-size: 13px; transition: opacity .6s; }
+#feed div.out { opacity: 0; }
+#hit { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: radial-gradient(ellipse at center, rgba(196,17,12,0.25), rgba(150,0,0,0.75)); pointer-events: none; text-align: center; }
+#hit-text { font-size: 30px; font-weight: 800; text-shadow: 0 2px 8px #000; }
+#btn-fire { display: none; position: fixed; right: 24px; bottom: 230px; z-index: 6; width: 72px; height: 72px; border-radius: 50%; font-size: 30px;
+  background: rgba(20,26,30,0.6); }
+body.touch #btn-fire { display: block; }
+@media (max-width: 900px) { #btn-random-spot kbd { display: none; } }

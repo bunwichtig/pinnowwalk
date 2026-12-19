@@ -25,6 +25,9 @@
   auch noch unterwegs. Die Browser verbinden sich direkt per WebRTC über [PeerJS](https://peerjs.com); der Browser des Gastgebers
   verwaltet die Lobby, reicht die Positionen weiter und muss offen bleiben (bis 6 Leute). Die anderen erscheinen als Figur mit
   Namen und als Punkt auf der Karte, die Stimmung gilt für alle. Zum Testen in zwei Tabs ohne Netz: `dorf.html?local`.
+  **Farbstock** (`js/paint.js`): ein Stock in der Hand schießt rote Farbbälle (Klick oder `E`, auf dem Handy 🔴). Wer getroffen
+  wird, ist kurz raus und taucht an einem zufälligen Ort wieder auf; der Gastgeber zählt, die Liste oben links zeigt Treffer und
+  „selbst getroffen“. Bälle hinterlassen rote Flecken auf Boden und Wänden. 🎲 Zufallsort (`R`) springt an eine zufällige Stelle.
 
 ### Dorfstraße 2 (`?ort=dorf2`)
 Haus Dorfstraße 2 in Pinnow-Dorf (Flurstück 56/4, rot umrandet) mit allem im Umkreis von 100 m: Gelände (DGM1),

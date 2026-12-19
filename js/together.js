@@ -175,6 +175,13 @@ function makeAvatar(name, color) {
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 3, 8), cloth);
     m.position.y = -0.3;
     arm.add(m);
+    if (s > 0) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.62, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2e }));
+      stick.rotation.x = Math.PI / 2; stick.position.set(0, -0.56, -0.24);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 0.1, 0.1) }));
+      tip.position.set(0, -0.56, -0.55);
+      arm.add(stick, tip);
+    }
     return arm;
   });
   body.add(torso, head, cap, brim, nose, ...legs, ...arms);
@@ -188,9 +195,10 @@ function makeAvatar(name, color) {
 // ---------- Ablauf ----------
 /**
  * scene; me(): { x, y (Fußhöhe), z, yaw, fly }; getMood(), setMood(i);
- * start(spawn, slot): an den Startpunkt stellen und das Startfenster schließen; teleport(x, z, yaw); leaveWorld()
+ * start(spawn, slot): an den Startpunkt stellen und das Startfenster schließen; teleport(x, z, yaw)
+ * onShot(o, v): Ball eines anderen zeigen; onKilled(by, target, byName, targetName, meIsTarget)
  */
-export function setupTogether({ scene, me, getMood, setMood, start, teleport }) {
+export function setupTogether({ scene, me, getMood, setMood, start, teleport, onShot, onKilled }) {
   const S = {
     role: null, conn: null, host: null, conns: new Map(), id: 0, phase: 'pre', room: '', roomName: '', pw: '', pwHash: '',
     roster: [], settings: { spawn: 'terrasse', mood: getMood() }, figures: new Map(), sendT: 0, mood: -1, nextId: 1,
@@ -240,7 +248,7 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
   function renderLobby() {
     const meP = S.roster.find((p) => p.id === S.id);
     $('lobby-room').textContent = '„' + S.roomName + '“';
-    $('lobby-players').innerHTML = S.roster.map((p) => `<li><span class="dot" style="background:${COLORS[p.color].hex}"></span>${esc(p.name)}${p.id === S.id ? ' <i>(du)</i>' : ''}${p.id === 0 ? ' <b>· Gastgeber</b>' : ''}</li>`).join('')
+    $('lobby-players').innerHTML = S.roster.map((p) => `<li><span class="dot" style="background:${COLORS[p.color].hex}"></span>${esc(p.name)}${p.id === S.id ? ' <i>(du)</i>' : ''}${p.id === 0 ? ' <b>· Gastgeber</b>' : ''}${p.k || p.d ? ` <span class="sc">🎯 ${p.k || 0} · ✖ ${p.d || 0}</span>` : ''}</li>`).join('')
       + (S.roster.length < 2 ? '<li class="wait">Warte auf Mitspieler … Schick den Einladungslink.</li>' : '');
     if (meP) swatches($('lobby-colors'), taken(S.id), (i) => profile({ color: i }));
     const host = S.role === 'host';
@@ -254,6 +262,7 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
     $('btn-together').classList.add('on');
     $('btn-together').textContent = `👥 ${S.roster.length}`;
     updateInvite();
+    renderScores();
   }
   function inviteLink() {
     const p = new URLSearchParams({ raum: S.roomName });
@@ -308,7 +317,7 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
           if (S.roster.length >= MAX) { conn.send({ t: 'reject', reason: `Der Raum ist voll (${MAX} Leute).` }); setTimeout(() => conn.close(), 300); return; }
           pid = S.nextId++;
           S.conns.set(pid, conn);
-          S.roster.push({ id: pid, name: String(m.name).slice(0, 16) || 'Gast', color: freeColor(m.color | 0, pid) });
+          S.roster.push({ id: pid, name: String(m.name).slice(0, 16) || 'Gast', color: freeColor(m.color | 0, pid), k: 0, d: 0 });
           conn.send({ t: 'welcome', id: pid });
           hostRoster();
           return;
@@ -321,6 +330,8 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
           hostRoster();
         } else if (m.t === 'pos') { m.id = pid; onPos(m); broadcast(m, pid); }
         else if (m.t === 'mood') { onMood(m); broadcast(m, pid); }
+        else if (m.t === 'shot') { m.id = pid; onShot(m.o, m.v); broadcast(m, pid); }
+        else if (m.t === 'hit') hostHit(pid, m.target | 0);
       };
       conn.onClose = () => {
         if (!pid) return;
@@ -331,10 +342,39 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
     });
     S.role = 'host'; S.id = 0; S.phase = 'lobby';
     S.settings = { spawn: $('set-spawn').value || 'terrasse', mood: getMood() };
-    S.roster = [{ id: 0, name: S.name, color: S.color }];
+    S.roster = [{ id: 0, name: S.name, color: S.color, k: 0, d: 0 }];
     S.nextId = 1;
     enterLobby();
   }
+  // Treffer zählt nur der Gastgeber; wer getroffen ist, ist 3 s lang raus und kann nicht noch einmal getroffen werden
+  const deadUntil = new Map();
+  function hostHit(by, target) {
+    const now = performance.now();
+    if (by === target || (deadUntil.get(target) || 0) > now) return;
+    const a = S.roster.find((p) => p.id === by), b = S.roster.find((p) => p.id === target);
+    if (!a || !b) return;
+    deadUntil.set(target, now + 3000);
+    a.k = (a.k || 0) + 1; b.d = (b.d || 0) + 1;
+    const m = { t: 'killed', by, target };
+    broadcast(m);
+    killed(m);
+    hostRoster();
+  }
+  function killed(m) {
+    const name = (id) => S.roster.find((p) => p.id === id)?.name ?? '?';
+    const f = S.figures.get(m.target);
+    if (f) { f.hiddenUntil = performance.now() + 2800; f.av.root.visible = false; }
+    onKilled(m.by, m.target, name(m.by), name(m.target), m.target === S.id);
+    renderScores();
+  }
+  function renderScores() {
+    const el = $('scores');
+    if (!S.role || S.phase !== 'play') { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const rows = [...S.roster].sort((a, b) => (b.k || 0) - (a.k || 0) || (a.d || 0) - (b.d || 0));
+    el.innerHTML = '<div class="h">Treffer</div>' + rows.map((p) => `<div class="r${p.id === S.id ? ' me' : ''}"><span class="dot" style="background:${COLORS[p.color].hex}"></span><span class="n">${esc(p.name)}</span><b>${p.k || 0}</b><span class="d" title="selbst getroffen">✖${p.d || 0}</span></div>`).join('');
+  }
+
   $('set-spawn').onchange = () => { if (S.role === 'host') { S.settings.spawn = $('set-spawn').value; hostRoster(); } };
   $('set-mood').onchange = () => {
     if (S.role !== 'host') return;
@@ -371,6 +411,8 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
       } else if (m.t === 'start') begin(m.settings);
       else if (m.t === 'pos') onPos(m);
       else if (m.t === 'mood') onMood(m);
+      else if (m.t === 'shot') { if (m.id !== S.id) onShot(m.o, m.v); }
+      else if (m.t === 'killed') killed(m);
     };
     conn.onClose = () => { leave(); show('pre'); msg('start-msg', 'Der Gastgeber hat den Raum geschlossen. Du kannst allein weiterlaufen.'); };
     enterLobby();
@@ -413,6 +455,7 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
     S.conns.clear();
     Object.assign(S, { role: null, conn: null, host: null, roster: [], phase: 'pre' });
     syncFigures();
+    renderScores();
     $('btn-together').classList.remove('on');
     $('btn-together').textContent = '👥 Zusammen';
   }
@@ -463,6 +506,18 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
   return {
     get phase() { return S.phase; },
     get active() { return !!S.role; },
+    /** eigener Schuss: an alle schicken */
+    shot(o, v) {
+      if (!S.role || S.phase !== 'play') return;
+      const m = { t: 'shot', o, v };
+      if (S.role === 'host') broadcast({ ...m, id: 0 }); else S.conn.send(m);
+    },
+    /** eigener Ball hat Figur id getroffen */
+    hit(target) {
+      if (!S.role) return;
+      if (S.role === 'host') hostHit(0, target); else S.conn.send({ t: 'hit', target });
+    },
+    targets() { return [...S.figures.entries()].filter(([, f]) => f.seen && !f.hiddenUntil).map(([id, f]) => ({ id, x: f.pos.x, y: f.pos.y, z: f.pos.z })); },
     dots() { return [...S.figures.values()].filter((f) => f.seen).map((f) => ({ x: f.pos.x, z: f.pos.z, color: COLORS[f.color].hex })); },
     /** Lobby oder Startbildschirm zeigen (👥-Knopf) */
     view() { show(S.role ? 'lobby' : 'pre'); if (S.role) renderLobby(); },
@@ -483,6 +538,10 @@ export function setupTogether({ scene, me, getMood, setMood, start, teleport }) 
       }
       for (const f of S.figures.values()) {
         if (!f.seen) continue;
+        if (f.hiddenUntil) {
+          if (now < f.hiddenUntil) continue;
+          f.hiddenUntil = 0; f.pos.copy(f.target); f.av.root.visible = true;
+        }
         const bx = f.pos.x, bz = f.pos.z;
         f.pos.lerp(f.target, 1 - Math.exp(-10 * dt));
         let dy = f.tyaw - f.yaw;
