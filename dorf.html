@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Pinnow · Dorfstraße 2</title>
-<link rel="stylesheet" href="css/style.css?v=10">
+<link rel="stylesheet" href="css/style.css?v=11">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -28,6 +28,7 @@
   <button id="btn-home" title="Zur Terrasse (H)">🏠</button>
   <button id="btn-mood" title="Stimmung wechseln (L)">☀ Stimmung</button>
   <button id="btn-quality" title="Grafik leicht/stark (G)">◆ Grafik</button>
+  <button id="btn-together" title="Zusammen laufen">👥 Zusammen</button>
   <button id="btn-help" title="Hilfe">?</button>
   <a class="btn" href="./" title="Zur Auswahl">☰</a>
 </div>
@@ -38,15 +39,33 @@
   <div id="loading">Lade Daten …</div>
   <div id="help">
     <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>F</kbd> fliegen (<kbd>Leertaste</kbd>/<kbd>C</kbd> hoch/runter), <kbd>H</kbd> zur Terrasse, <kbd>U</kbd> Übersicht, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik leicht/stark, <kbd>Esc</kbd> Maus freigeben.</p>
+    <p><b>Zu zweit:</b> 👥 Zusammen – Raum erstellen, die andere Person tritt mit Raumname und Passwort bei. Die Stimmung gilt für alle.</p>
     <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen.</p>
   </div>
   <button id="btn-start" disabled>Losgehen</button>
   <p class="small"><a href="./">← Zur Auswahl</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
 </div>
 
+<div id="together" class="panel hidden">
+  <button id="mp-close" class="x" title="Schließen">✕</button>
+  <h2>Zusammen laufen</h2>
+  <div id="mp-form">
+    <p class="small">Einer erstellt einen Raum, die andere Person gibt denselben Raumnamen und dasselbe Passwort ein und tritt bei. Die Browser verbinden sich direkt, ohne eigenen Server.</p>
+    <label>Dein Name <input id="mp-name" maxlength="20" placeholder="z. B. D"></label>
+    <label>Raumname <input id="mp-room" maxlength="40" placeholder="z. B. pinnow"></label>
+    <label>Passwort <input id="mp-pw" type="password" maxlength="60"></label>
+    <div class="row"><button id="mp-create">Raum erstellen</button><button id="mp-join">Raum beitreten</button></div>
+  </div>
+  <div id="mp-live" class="hidden">
+    <ul id="mp-list"></ul>
+    <div class="row"><button id="mp-goto">Zu den anderen springen</button><button id="mp-leave">Verlassen</button></div>
+  </div>
+  <p id="mp-status" class="small">Nicht verbunden.</p>
+</div>
+
 <div id="joystick"><div id="stick"></div></div>
 <div id="attribution">Daten: © GeoBasis-DE/M-V 2026, <a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV</a> · 3D: three.js</div>
 
-<script type="module" src="js/dorf.js?v=1"></script>
+<script type="module" src="js/dorf.js?v=2"></script>
 </body>
 </html>

@@ -18,6 +18,10 @@
   Stil von Post-Aipocalypse: weiche Bewegung (Anfahren/Ausrollen, träger Blick, Kopfwippen, Stufenausgleich), Gras im Wind, das
   beim Gehen ausweicht, Laubkronen aus gemalten Blattkarten, Nebel in Schwaden, Himmel mit Sonne, Glühen, Filmkurve und
   Farbstimmung. Stimmungen Sommertag, Goldener Abend (Laternen an) und Morgennebel (`L`), Grafik leicht/stark (`G`).
+  **Zu zweit** (👥 Zusammen, `js/together.js`): einer erstellt einen Raum mit Name und Passwort, die anderen treten bei (bis 6).
+  Die Browser verbinden sich direkt per WebRTC über [PeerJS](https://peerjs.com), wie bei BombRe; der Gastgeber reicht die Positionen
+  weiter und muss offen bleiben. Man sieht die anderen als Figur mit Namen und als Punkt auf der Karte, die Stimmung gilt für alle.
+  Zum Testen in zwei Tabs ohne Netz: `dorf.html?local`.
 
 ### Dorfstraße 2 (`?ort=dorf2`)
 Haus Dorfstraße 2 in Pinnow-Dorf (Flurstück 56/4, rot umrandet) mit allem im Umkreis von 100 m: Gelände (DGM1),

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { setupTogether } from './together.js';
 import { U, MOODS, NOISE_GLSL, installFog, makeSky, makePost, leafTexture, leafMaterial, clumpGeometry, grassMaterial, makeRng } from './look.js';
 
 // Dorfstraße 2 im neuen Look: dieselben Messdaten wie das Diorama (data/dorfstrasse-2.json),
@@ -659,6 +660,7 @@ function teleport(x, z, yaw, pitch) {
 }
 
 addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
   keys.add(e.code);
   if (e.code === 'KeyF') toggleFly();
   if (e.code === 'KeyH') goHome();
@@ -820,6 +822,10 @@ function drawMinimap() {
     mctx = real;
   }
   mctx.drawImage(mapView.bg, 0, 0);
+  for (const d of together.dots()) {
+    mctx.fillStyle = d.color; mctx.strokeStyle = '#222'; mctx.lineWidth = 1;
+    mctx.beginPath(); mctx.arc(tx(d.x), tz(d.z), 4.5, 0, 7); mctx.fill(); mctx.stroke();
+  }
   mctx.lineWidth = 1.5;
   mctx.save();
   mctx.translate(tx(player.pos.x), tz(player.pos.z));
@@ -854,12 +860,21 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   U.time.value = clock.elapsedTime;
   update(dt);
+  together.update(dt, performance.now());
   scene.fog.near = clock.elapsedTime * 0.6;         // Wind im Nebel
   if (grass && (frame % 4 === 0 || moved2(player.pos))) grass.update(player.pos.x, player.pos.z);
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);
   post.render(clock.elapsedTime);
   if (frame++ % 3 === 0) drawMinimap();
+});
+
+const together = setupTogether({
+  scene,
+  me: () => ({ x: player.pos.x, y: player.pos.y - EYE, z: player.pos.z, yaw: player.yaw, fly: player.fly }),
+  getMood: () => moodIx,
+  setMood: (i) => { if (MOODS[i]) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
+  teleport: (x, z, yaw) => { if (walkable(x, z)) teleport(x, z, yaw, 0); else if (walkable(x - 2.4, z - 2.4)) teleport(x - 2.4, z - 2.4, yaw, 0); },
 });
 
 window.pinnow = { player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };

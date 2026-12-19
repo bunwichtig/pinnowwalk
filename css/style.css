@@ -60,3 +60,17 @@ a.btn { font: inherit; color: var(--text); background: var(--panel); border: 1px
   padding: 6px 10px; text-decoration: none; }
 .panel a { color: var(--accent); }
 body.umgebung #minimap { border-radius: 50%; }
+
+/* Zusammen laufen (dorf.html) */
+#together { right: 12px; top: 54px; width: min(330px, calc(100% - 24px)); z-index: 12; }
+#together label { display: block; margin: 6px 0; color: var(--muted); font-size: 13px; }
+#together input { display: block; width: 100%; margin-top: 2px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  background: rgba(255,255,255,0.08); color: var(--text); font: inherit; }
+#together .row { display: flex; gap: 6px; margin-top: 10px; }
+#together .row button { flex: 1; }
+#together #mp-create, #together #mp-goto { background: var(--accent); color: #222; border: 0; }
+#together .x { position: absolute; right: 8px; top: 8px; padding: 2px 8px; }
+#mp-list { list-style: none; margin: 0; padding: 0; }
+#mp-list li { padding: 3px 0; }
+#mp-list span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+#together #mp-status { margin: 10px 0 0; }
