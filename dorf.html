@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Pinnow · Dorfstraße 2</title>
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -12,7 +12,7 @@
 } }
 </script>
 </head>
-<body>
+<body class="dorf">
 <canvas id="scene"></canvas>
 
 <div id="hud">
@@ -35,37 +35,67 @@
 
 <div id="start" class="panel">
   <h1 id="site-title">Pinnow</h1>
-  <p>Begehbares Modell (<span id="site-sub"></span>) im neuen Look: Gras und Laub im Wind, Nebel, Licht und weiche Bewegung. Gebaut aus amtlichen Messdaten und den eigenen Fotos.</p>
+  <p class="lead">Begehbares Modell (<span id="site-sub"></span>) im neuen Look: Gras und Laub im Wind, Nebel, Licht und weiche Bewegung.</p>
   <div id="loading">Lade Daten …</div>
-  <div id="help">
-    <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>F</kbd> fliegen (<kbd>Leertaste</kbd>/<kbd>C</kbd> hoch/runter), <kbd>H</kbd> zur Terrasse, <kbd>U</kbd> Übersicht, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik leicht/stark, <kbd>Esc</kbd> Maus freigeben.</p>
-    <p><b>Zu zweit:</b> 👥 Zusammen – Raum erstellen, die andere Person tritt mit Raumname und Passwort bei. Die Stimmung gilt für alle.</p>
-    <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen.</p>
-  </div>
-  <button id="btn-start" disabled>Losgehen</button>
-  <p class="small"><a href="./">← Zur Auswahl</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
-</div>
 
-<div id="together" class="panel hidden">
-  <button id="mp-close" class="x" title="Schließen">✕</button>
-  <h2>Zusammen laufen</h2>
-  <div id="mp-form">
-    <p class="small">Einer erstellt einen Raum, die andere Person gibt denselben Raumnamen und dasselbe Passwort ein und tritt bei. Die Browser verbinden sich direkt, ohne eigenen Server.</p>
-    <label>Dein Name <input id="mp-name" maxlength="20" placeholder="z. B. D"></label>
-    <label>Raumname <input id="mp-room" maxlength="40" placeholder="z. B. pinnow"></label>
-    <label>Passwort <input id="mp-pw" type="password" maxlength="60"></label>
-    <div class="row"><button id="mp-create">Raum erstellen</button><button id="mp-join">Raum beitreten</button></div>
+  <!-- Startbildschirm: allein los oder einen Raum für mehrere -->
+  <div id="view-pre">
+    <button id="btn-start" class="solo" disabled>Allein losgehen</button>
+    <div class="box">
+      <h2>👥 Zusammen laufen</h2>
+      <label>Dein Name <input id="in-name" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
+      <div class="lbl">Deine Farbe</div>
+      <div id="in-colors" class="colors"></div>
+      <label>Raumname <input id="in-room" maxlength="30" autocomplete="off" spellcheck="false"></label>
+      <label>Passwort <input id="in-pass" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      <button id="btn-random" type="button" class="ghost">🎲 Zufällig</button>
+      <div class="row">
+        <button id="btn-host" class="main">Raum erstellen</button>
+        <button id="btn-join">Beitreten</button>
+      </div>
+      <p id="start-msg" class="small" role="status">Einer erstellt den Raum und ist Gastgeber, die anderen treten über den Einladungslink bei.</p>
+    </div>
   </div>
-  <div id="mp-live" class="hidden">
-    <ul id="mp-list"></ul>
-    <div class="row"><button id="mp-goto">Zu den anderen springen</button><button id="mp-leave">Verlassen</button></div>
+
+  <!-- Lobby -->
+  <div id="view-lobby" class="hidden">
+    <div class="box">
+      <h2>Raum <span id="lobby-room"></span></h2>
+      <ul id="lobby-players"></ul>
+      <form id="lobby-name-form" class="inline" autocomplete="off">
+        <input id="lobby-name" maxlength="16" spellcheck="false" aria-label="Dein Name"><button type="submit">Name ändern</button>
+      </form>
+      <div class="lbl">Deine Farbe</div>
+      <div id="lobby-colors" class="colors"></div>
+    </div>
+    <div class="box">
+      <h2>🔗 Einladen</h2>
+      <div class="inline"><input id="inv-link" readonly aria-label="Einladungslink"><button id="btn-copy" type="button">Kopieren</button><button id="btn-share" type="button" class="hidden">Teilen</button></div>
+      <label class="check"><input type="checkbox" id="inv-pw" checked> Passwort im Link mitschicken</label>
+      <p id="inv-msg" class="small"></p>
+    </div>
+    <div class="box" id="lobby-settings">
+      <h2>🌄 Spaziergang</h2>
+      <label>Startpunkt <select id="set-spawn"><option value="terrasse">Terrasse</option><option value="strasse">Dorfstraße</option><option value="haltestelle">Bushaltestelle</option></select></label>
+      <label>Stimmung <select id="set-mood"><option value="0">Sommertag</option><option value="1">Goldener Abend</option><option value="2">Morgennebel</option></select></label>
+    </div>
+    <button id="btn-go" class="main big">Losgehen für alle</button>
+    <p id="lobby-note" class="small"></p>
+    <div class="row"><button id="btn-goto">Zu den anderen springen</button><button id="btn-leave">Raum verlassen</button></div>
   </div>
-  <p id="mp-status" class="small">Nicht verbunden.</p>
+
+  <details id="help">
+    <summary>Steuerung</summary>
+    <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>F</kbd> fliegen (<kbd>Leertaste</kbd>/<kbd>C</kbd> hoch/runter), <kbd>H</kbd> zur Terrasse, <kbd>U</kbd> Übersicht, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik leicht/stark, <kbd>Esc</kbd> Maus freigeben (dann 👥 für die Lobby).</p>
+    <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen.</p>
+    <p><b>Zusammen:</b> Die Browser verbinden sich direkt (WebRTC über PeerJS), ohne eigenen Server. Der Browser des Gastgebers muss offen bleiben.</p>
+  </details>
+  <p class="small"><a href="./">← Zur Auswahl</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
 </div>
 
 <div id="joystick"><div id="stick"></div></div>
 <div id="attribution">Daten: © GeoBasis-DE/M-V 2026, <a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV</a> · 3D: three.js</div>
 
-<script type="module" src="js/dorf.js?v=2"></script>
+<script type="module" src="js/dorf.js?v=3"></script>
 </body>
 </html>

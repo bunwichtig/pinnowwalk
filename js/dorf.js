@@ -847,8 +847,8 @@ mini.addEventListener('click', (e) => {
 $('btn-fly').onclick = toggleFly;
 $('btn-home').onclick = goHome;
 $('btn-overview').onclick = overview;
-$('btn-help').onclick = () => { $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
-$('btn-start').onclick = () => { $('start').classList.add('hidden'); if (!isTouch) canvas.requestPointerLock(); };
+$('btn-help').onclick = () => { together.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
+$('btn-start').onclick = () => enterWorld();
 addEventListener('resize', resize);
 
 const lastG = new THREE.Vector3();
@@ -869,15 +869,30 @@ renderer.setAnimationLoop(() => {
   if (frame++ % 3 === 0) drawMinimap();
 });
 
+// Startpunkte für den gemeinsamen Spaziergang; jede Person steht ein Stück neben der vorigen
+function spawnAt(kind, slot) {
+  const o = M.objects;
+  let x, z, yaw;
+  if (kind === 'strasse') { x = 5; z = 15; yaw = 2.6; }
+  else if (kind === 'haltestelle') { const [hx, hz] = o.haltestellen[0]; x = hx + 1.5; z = hz + 1.5; yaw = 2.6; }
+  else { x = o.platten.x; z = o.platten.z; yaw = o.platten.yaw + Math.PI; }
+  const side = (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 1.4;
+  const sx = x + Math.cos(yaw) * side, sz = z - Math.sin(yaw) * side;
+  if (walkable(sx, sz)) teleport(sx, sz, yaw, -4 * DEG); else teleport(x, z, yaw, -4 * DEG);
+}
+function enterWorld() { $('start').classList.add('hidden'); if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {}); }
+
 const together = setupTogether({
   scene,
   me: () => ({ x: player.pos.x, y: player.pos.y - EYE, z: player.pos.z, yaw: player.yaw, fly: player.fly }),
   getMood: () => moodIx,
-  setMood: (i) => { if (MOODS[i]) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
+  setMood: (i) => { if (MOODS[i] && i !== moodIx) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
+  start: (spawn, slot) => { if (spawn && M) spawnAt(spawn, slot); enterWorld(); },
   teleport: (x, z, yaw) => { if (walkable(x, z)) teleport(x, z, yaw, 0); else if (walkable(x - 2.4, z - 2.4)) teleport(x - 2.4, z - 2.4, yaw, 0); },
 });
+$('btn-together').onclick = () => { together.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
 
-window.pinnow = { player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };
+window.pinnow = { tg: together, player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };
 
 load().catch((err) => {
   console.error(err);

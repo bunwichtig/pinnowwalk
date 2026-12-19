@@ -18,10 +18,13 @@
   Stil von Post-Aipocalypse: weiche Bewegung (Anfahren/Ausrollen, träger Blick, Kopfwippen, Stufenausgleich), Gras im Wind, das
   beim Gehen ausweicht, Laubkronen aus gemalten Blattkarten, Nebel in Schwaden, Himmel mit Sonne, Glühen, Filmkurve und
   Farbstimmung. Stimmungen Sommertag, Goldener Abend (Laternen an) und Morgennebel (`L`), Grafik leicht/stark (`G`).
-  **Zu zweit** (👥 Zusammen, `js/together.js`): einer erstellt einen Raum mit Name und Passwort, die anderen treten bei (bis 6).
-  Die Browser verbinden sich direkt per WebRTC über [PeerJS](https://peerjs.com), wie bei BombRe; der Gastgeber reicht die Positionen
-  weiter und muss offen bleiben. Man sieht die anderen als Figur mit Namen und als Punkt auf der Karte, die Stimmung gilt für alle.
-  Zum Testen in zwei Tabs ohne Netz: `dorf.html?local`.
+  **Zusammen laufen** (`js/together.js`, aufgebaut wie BombRe): Startfenster mit Name, Farbe, Raumname und Passwort (🎲 würfelt
+  Vorschläge), „Raum erstellen“ oder „Beitreten“. In der Lobby: Mitspieler mit Farbe, Name und Farbe ändern (vergebene Farben sind
+  gesperrt), Einladungslink (Passwort optional im Link, als Hex hinter dem `#`), Kopieren/Teilen, Startpunkt (Terrasse, Dorfstraße,
+  Bushaltestelle) und Stimmung; der Gastgeber drückt „Losgehen für alle“. Wer den Link öffnet, wählt Name und Farbe und tritt bei,
+  auch noch unterwegs. Die Browser verbinden sich direkt per WebRTC über [PeerJS](https://peerjs.com); der Browser des Gastgebers
+  verwaltet die Lobby, reicht die Positionen weiter und muss offen bleiben (bis 6 Leute). Die anderen erscheinen als Figur mit
+  Namen und als Punkt auf der Karte, die Stimmung gilt für alle. Zum Testen in zwei Tabs ohne Netz: `dorf.html?local`.
 
 ### Dorfstraße 2 (`?ort=dorf2`)
 Haus Dorfstraße 2 in Pinnow-Dorf (Flurstück 56/4, rot umrandet) mit allem im Umkreis von 100 m: Gelände (DGM1),
