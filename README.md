@@ -14,46 +14,24 @@
   Holzverschalung, Schuppen dunkelbraune Bretter, Kiefern mit oranger Rinde oben, Lattenzaun zum Sandweg,
   Bretterzaun zum Nachbarn, Baustelle auf der 89. Startpunkte 16 oder 89 (`?ort=89`). Erzeugt mit `python3 tools/build_area.py` → `data/umgebung.json`.
 - **Dioramen** (`diorama.html?ort=16`, `?ort=89` bzw. `?ort=dorf2`), siehe unten.
-- **Dorfstraße 2 – Neuer Look** (`dorf.html`, `js/dorf.js`, `js/look.js`): dieselben Daten wie das Diorama `dorf2`, dargestellt im
-  Stil von Post-Aipocalypse: weiche Bewegung (Anfahren/Ausrollen, träger Blick, Kopfwippen, Stufenausgleich), Gras im Wind, das
-  beim Gehen ausweicht, Laubkronen aus gemalten Blattkarten, Nebel in Schwaden, Himmel mit Sonne, Glühen, Filmkurve und
-  Farbstimmung. Stimmungen Sommertag, Goldener Abend (Laternen an) und Morgennebel (`L`), Grafik leicht/stark (`G`).
-  **Zusammen laufen** (`js/together.js`, aufgebaut wie BombRe): Startfenster mit Name, Farbe, Raumname und Passwort (🎲 würfelt
-  Vorschläge), „Raum erstellen“ oder „Beitreten“. In der Lobby: Mitspieler mit Farbe, Name und Farbe ändern (vergebene Farben sind
-  gesperrt), Einladungslink (Passwort optional im Link, als Hex hinter dem `#`), Kopieren/Teilen, Startpunkt (Terrasse, Dorfstraße,
-  Bushaltestelle) und Stimmung; der Gastgeber drückt „Losgehen für alle“. Wer den Link öffnet, wählt Name und Farbe und tritt bei,
-  auch noch unterwegs. Die Browser verbinden sich direkt per WebRTC über [PeerJS](https://peerjs.com); der Browser des Gastgebers
-  verwaltet die Lobby, reicht die Positionen weiter und muss offen bleiben (bis 6 Leute). Die anderen erscheinen als Figur mit
-  Namen und als Punkt auf der Karte, die Stimmung gilt für alle. Zum Testen in zwei Tabs ohne Netz: `dorf.html?local`.
-  **Farbstock** (`js/paint.js`): ein Stock in der Hand schießt rote Farbbälle (Klick oder `E`, auf dem Handy 🔴). Wer getroffen
-  wird, ist kurz raus und taucht an einem zufälligen Ort wieder auf; der Gastgeber zählt, die Liste oben links zeigt Treffer und
-  „selbst getroffen“. Bälle hinterlassen rote Flecken auf Boden und Wänden. 🎲 Zufallsort (`R`) springt an eine zufällige Stelle.
-
-### Dorfstraße 2 (`?ort=dorf2`)
-Haus Dorfstraße 2 in Pinnow-Dorf (Flurstück 56/4, rot umrandet) mit allem im Umkreis von 100 m: Gelände (DGM1),
-alle LoD2-Häuser, Bewuchs aus dem nDOM (im Flurstück 1-m-, außerhalb 2-m-Blöcke), Straßen und Wege aus
-OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL). Dachfarben vereinfacht aus dem Luftbild (das Luftbild selbst wird
-nicht gezeigt). Nach den eigenen Fotos: Backstein und Putz am Haus, Holzanbau, Holzbalkon im Putzgiebel,
-Lattenzaun, Doppelkopf-Laternen, grünes Wartehäuschen, Haltestellenschilder, Terrasse und Wäscheleine im Garten.
-
-## Dioramen
-
-Begehbares Modell des Grundstücks **Am See 16, 19065 Pinnow (OT Godern)**, Flurstücke 111/90 und 111/91,
-als schlichtes Diorama ohne Texturen. Alle Formen kommen aus amtlichen Messdaten oder aus den eigenen Fotos;
-nichts ist dazuerfunden.
-
-## Was woher kommt
-| Teil | Quelle |
-|---|---|
-| Grundstücksgrenze | ALKIS-Flurstücke 111/90 und 111/91, dazu der Uferstreifen bis zum Steg |
-| Gelände | DGM1 (1-m-Höhenmodell) |
-| Haus | LoD2-Gebäudemodell (echte Dachform) |
-| Bewuchs | nDOM (gemessene Höhe über Gelände) als 1-m-Blöcke an der Kronenoberfläche; Stämme an den Kronenspitzen |
-| Steg mit Badeleiter, Betonstufen am Hang, Terrasse mit Betonplatten, Wellblech-Vordach, umgedrehtes Boot, Beet mit Steinen | nach den eigenen Fotos; Lage geschätzt (Steg aus dem Luftbild) |
-
-Die eigenen Fotos liegen nicht in diesem Repository und werden nicht gezeigt.
-
-## Steuerung
+- **Farbball Pinnow** (`dorf.html`): Mehrspieler-Farbballspiel im echten Dorf (Daten wie das Diorama `dorf2`), Grafik im Stil
+  von Post-Aipocalypse (`js/look.js`: Nebel in Schwaden, Himmel, Glühen, Filmkurve, Gras und Laub im Wind; Stimmungen `L`,
+  Grafik leicht/stark `G`).
+  - **Spiel** (`js/together.js`): Jeder gegen jeden oder Team Rot gegen Blau, Runden 3/5/10 Minuten (15 Treffer gewinnen
+    vorzeitig), 3 Lebenspunkte, Kopftreffer zählen doppelt, nach 4 s ohne Treffer kommt Leben zurück, 3 s raus und
+    Neustart an einem freien Ort (im Team in der eigenen Hälfte). Countdown, Trefferliste (`Tab` groß), Meldungen, Endwertung.
+  - **Werfen** (`js/paint.js`): Stock in der Hand, Farbbälle im Bogen, Farbtank mit 8 Bällen, der sich nachfüllt. Farbe bleibt
+    überall: Flecken schmiegen sich an den Boden, laufen an Wänden herunter, liegen auf Dächern, das Gras färbt sich
+    (Farbkarte), Spritzer beim Aufprall. Hecken und Kronen schlucken Bälle (Deckung).
+  - **Figuren** (`js/avatar.js`): Menschen mit Gelenken und prozeduraler Animation (Gehen, Rennen, Ducken, Klettern, Werfen,
+    Zucken, Umfallen); Farbe klebt auf Kleidung und Haut und läuft nach unten. Bewegungen werden 110 ms verzögert zwischen
+    den empfangenen Lagen überblendet (flüssig trotz 20 Nachrichten/s).
+  - **Bewegung**: `C`/`Strg` ducken (kleiner, langsamer), Leertaste an einer Hauswand halten = klettern, oben aufs Dach und
+    über die Dächer laufen, Wartehäuschen und Terrasse begehbar.
+  - **Ton** (`js/audio.js`): alle Geräusche live erzeugt, räumlich (`M` = Ton aus).
+  - **Lobby** wie BombRe: Name, Farbe, Raum, Passwort (🎲), Einladungslink mit QR-Code, Passwort optional im Link, Ping je
+    Mitspieler, Teams wechseln, Gastgeber kann Leute entfernen, Beitreten auch mitten in einer Runde. WebRTC über PeerJS,
+    kein eigener Server; der Gastgeber-Tab muss offen bleiben. Testen in zwei Tabs ohne Netz: `dorf.html?local`.
 - **Computer:** ins Bild klicken, Maus = umsehen, `W A S D` = gehen, `Shift` = schneller, `Leertaste` = springen,
   `F` = fliegen (`Leertaste`/`C` hoch/runter), `U` = Übersicht, `H` = Terrasse, `Esc` = Maus freigeben.
 - **Handy/Tablet:** linke Seite ziehen = gehen, rechte Seite ziehen = umsehen.

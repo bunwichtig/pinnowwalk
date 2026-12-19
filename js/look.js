@@ -319,6 +319,7 @@ export function grassMaterial() {
   const uniforms = Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog, THREE.UniformsLib.lights]), {
     uTime: U.time, uPlayer: U.player, uSun: U.sun,
     sunColor: { value: new THREE.Color() }, sky: { value: new THREE.Color() }, ground: { value: new THREE.Color() },
+    uPaint: { value: null }, uPaintSize: { value: 200 },
   });
   return new THREE.ShaderMaterial({
     fog: true, lights: true, side: THREE.DoubleSide, uniforms,
@@ -326,8 +327,8 @@ export function grassMaterial() {
       #include <common>
       #include <shadowmap_pars_vertex>
       attribute vec4 spot; attribute float h, lift, kind;
-      uniform float uTime; uniform vec3 uPlayer;
-      varying float vH, vTone, vKind; varying vec3 vAt;
+      uniform float uTime; uniform vec3 uPlayer; uniform sampler2D uPaint; uniform float uPaintSize;
+      varying float vH, vTone, vKind; varying vec3 vAt; varying vec4 vPaint;
       #include <fog_pars_vertex>
       ${NOISE_GLSL}
       void main(){
@@ -346,6 +347,7 @@ export function grassMaterial() {
         p.y *= 1.0 - push * 0.6 * h;
         p.y += lift;
         vH = h; vTone = noise2(spot.xy * 0.33) + (fract(spot.z * 7.0) - 0.5) * 0.45; vKind = kind;
+        vPaint = texture2D(uPaint, spot.xy / uPaintSize + 0.5);
         vAt = p;
         vec4 worldPosition = vec4(p.x, lift + 0.05, p.z, 1.0);   // Schatten am Fuß des Halms, damit er nicht flackert
         vec3 transformedNormal = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
@@ -360,7 +362,7 @@ export function grassMaterial() {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
-      uniform vec3 uSun, sunColor, sky, ground; varying float vH, vTone, vKind; varying vec3 vAt;
+      uniform vec3 uSun, sunColor, sky, ground; varying float vH, vTone, vKind; varying vec3 vAt; varying vec4 vPaint;
       #include <fog_pars_fragment>
       void main(){
         float tip = clamp(vH, 0.0, 1.0);
@@ -368,6 +370,7 @@ export function grassMaterial() {
         vec3 lush = mix(vec3(0.07, 0.16, 0.035), vec3(0.2, 0.33, 0.07), smoothstep(0.2, 0.75, vTone));
         vec3 dry = mix(vec3(0.16, 0.2, 0.06), vec3(0.42, 0.38, 0.16), smoothstep(0.3, 0.9, vTone));
         vec3 c = mix(lush, dry, vKind);
+        c = mix(c, vPaint.rgb * 0.75, vPaint.a * (0.55 + tip * 0.45));
         c *= 0.35 + tip * 0.9;
         float lit = getShadowMask();
         vec3 light = sky * 0.55 + ground * 0.2 + sunColor * max(uSun.y + 0.15, 0.0) * 0.6 * (0.4 + tip * 0.6) * lit;

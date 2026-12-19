@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { setupTogether } from './together.js';
-import { makePaint } from './paint.js';
+import { setupGame, HP, TEAMS } from './together.js';
+import { makePaint, makePaintMap } from './paint.js';
+import { makeAvatar } from './avatar.js';
+import { sfx } from './audio.js';
 import { U, MOODS, NOISE_GLSL, installFog, makeSky, makePost, leafTexture, leafMaterial, clumpGeometry, grassMaterial, makeRng } from './look.js';
 
 // Dorfstraße 2 im neuen Look: dieselben Messdaten wie das Diorama (data/dorfstrasse-2.json),
 // aber mit weicher Bewegung, Gras und Laub im Wind, Nebel, Himmel und Nachbearbeitung.
-const EYE = 1.7;
+const EYE = 1.7, CROUCH_EYE = 1.12;
 const WALK = 2.6, RUN = 6, FLY = 10;
 const GRAVITY = 20, JUMP = 5;
 const DEG = Math.PI / 180;
@@ -90,16 +92,19 @@ function weathered(material, roof = false, foot = false) {
 let M;
 const terrainTris = [];
 const solids = [];
-const tops = new Map();     // Grundriss → höchster Dachpunkt (für Farbbälle)
+const tops = new Map();     // Grundriss → höchster Dachpunkt
+const houses = [];          // Grundriss, Dachdreiecke (zum Draufstehen und für Farbe)
+const trunkCols = [], blobs = [], shelters = [];   // Stämme, Kronen/Hecken (Deckung), Wartehäuschen
 let groundLevel = 0;
 const lampGlow = [];
+const paintMap = makePaintMap(240, 600);   // Farbe am Boden, damit sich das Gras einfärbt
 let grass = null;
 
 async function load() {
   M = await (await fetch('data/dorfstrasse-2.json', { cache: 'no-cache' })).json();
   const ys = M.ground.verts.map((v) => v[1]).sort((a, b) => a - b);
   groundLevel = ys[Math.floor(ys.length / 2)];
-  $('title').textContent = $('site-title').textContent = document.title = 'Pinnow · ' + M.title;
+  $('title').textContent = 'Farbball Pinnow';
   $('site-sub').textContent = M.subtitle;
   if (M.attributionOsm) $('attribution').insertAdjacentText('beforeend', ' · ' + M.attributionOsm);
   $('loading').textContent = 'Baue das Dorf …';
@@ -178,6 +183,10 @@ function buildHouses() {
     let top = -Infinity;
     for (let i = 1; i < b.roof.length; i += 3) top = Math.max(top, b.roof[i]);
     tops.set(b.foot, top);
+    const rt = [];
+    for (let i = 0; i < b.roof.length; i += 9) rt.push([[b.roof[i], b.roof[i + 1], b.roof[i + 2]], [b.roof[i + 3], b.roof[i + 4], b.roof[i + 5]], [b.roof[i + 6], b.roof[i + 7], b.roof[i + 8]]]);
+    const rxs = rt.flat().map((v) => v[0]), rzs = rt.flat().map((v) => v[2]);
+    houses.push({ foot: b.foot, top, roof: rt, rb: [Math.min(...rxs), Math.max(...rxs), Math.min(...rzs), Math.max(...rzs)] });
   }
   for (const [key, pos] of buckets) {
     const g = new THREE.BufferGeometry();
@@ -218,6 +227,7 @@ function buildTrees() {
     const cy = g + bottom + hh * 0.5, ry = hh * 0.55;
     const tint = COLORS.crowns[Math.floor(r() * COLORS.crowns.length)];
     m.compose(v.set(x, cy, z), q.identity(), s.set(rad * 0.52, ry * 0.55, rad * 0.52));
+    blobs.push({ x, y: cy, z, rx: rad * 0.8, ry: ry * 0.85, rz: rad * 0.8 });
     cores.setMatrixAt(ci, m);
     cores.setColorAt(ci++, c.setHex(tint).multiplyScalar(0.38));
     const n = Math.round(THREE.MathUtils.clamp(rad * rad * hh * 1.3, 60, 700) * Q.leaves);
@@ -233,6 +243,7 @@ function buildTrees() {
     // Stamm bis in die Krone und zwei, drei Äste
     const th = bottom + hh * 0.45, tr = 0.12 + top * 0.012;
     trunks.push(new THREE.CylinderGeometry(tr * 0.7, tr, th, 7).translate(x, g + th / 2 - 0.2, z));
+    trunkCols.push({ x, z, r: tr, top: g + th });
     for (let k = 0; k < 3; k++) {
       const a = r() * Math.PI * 2, len = rad * 0.7;
       const br = new THREE.CylinderGeometry(tr * 0.25, tr * 0.45, len, 5).translate(0, len / 2, 0)
@@ -245,6 +256,7 @@ function buildTrees() {
     const tint = COLORS.bush[Math.floor(r() * COLORS.bush.length)];
     const cy = g + hh * 0.5;
     m.compose(v.set(x, cy, z), q.identity(), s.set(rad * 0.55, hh * 0.34, rad * 0.55));
+    blobs.push({ x, y: cy, z, rx: rad * 0.85, ry: hh * 0.5, rz: rad * 0.85, bush: true });
     cores.setMatrixAt(ci, m);
     cores.setColorAt(ci++, c.setHex(tint).multiplyScalar(0.5));
     const n = Math.round((16 + hh * 7) * Q.leaves);
@@ -270,6 +282,7 @@ const CHUNK = 10;
 function buildGrass() {
   const r = makeRng(5);
   const material = grassMaterial();
+  material.uniforms.uPaint.value = paintMap.texture;
   const clumps = [clumpGeometry(r), clumpGeometry(r), clumpGeometry(r)];
   const cellsG = new Map();
   const { verts, tris, cls } = M.ground;
@@ -459,6 +472,7 @@ function buildStreet() {
     }
     const [rx, rz] = at(0, 0);
     box('shelter', 3.5, 0.1, 1.7, rx, y + 2.35, rz, away, -0.05);
+    shelters.push({ x: rx, z: rz, ca, sa, hw: 1.75, hd: 0.85, y0: y, top: y + 2.42 });
     const [bx, bz] = at(0, 0.68);
     box('glass', 3.2, 2.0, 0.03, bx, y + 1.15, bz, away);
     for (const s of [-1, 1]) {
@@ -581,7 +595,8 @@ $('btn-quality').onclick = () => {
   applyQuality();
 };
 
-// ---------- Höhe, Grenzen ----------
+// ---------- Höhen und Kollision ----------
+// Gelände, Terrasse, Dächer (man kann hochklettern und drauf laufen), Wartehäuschen, Baumstämme.
 const decks = [];
 function pointInPoly(x, z, poly) {
   let inside = false;
@@ -603,14 +618,18 @@ function indexTerrain() {
       }
   }
 }
+function triY(x, z, a, b, c) {
+  const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+  if (Math.abs(d) < 1e-9) return null;
+  const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+  const l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+  const l3 = 1 - l1 - l2;
+  return l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 ? l1 * a[1] + l2 * b[1] + l3 * c[1] : null;
+}
 function terrainHeight(x, z) {
-  const list = cells.get(Math.floor(x / CELL) * 10000 + Math.floor(z / CELL)) || [];
-  for (const [a, b, c] of list) {
-    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
-    const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
-    const l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
-    const l3 = 1 - l1 - l2;
-    if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) return l1 * a[1] + l2 * b[1] + l3 * c[1];
+  for (const [a, b, c] of cells.get(Math.floor(x / CELL) * 10000 + Math.floor(z / CELL)) || []) {
+    const y = triY(x, z, a, b, c);
+    if (y != null) return y;
   }
   return null;
 }
@@ -623,25 +642,123 @@ function onDeck(x, z) {
   }
   return null;
 }
-function groundAt(x, z) {
-  const d = onDeck(x, z);
-  return d != null ? d : terrainHeight(x, z);
+/** höchster Dachpunkt über (x, z) samt Dreieck, oder null */
+function roofAt(x, z) {
+  let best = null;
+  for (const h of houses) {
+    const b = h.rb;
+    if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) continue;
+    for (const t of h.roof) {
+      const y = triY(x, z, t[0], t[1], t[2]);
+      if (y != null && (!best || y > best.y)) best = { y, t, h };
+    }
+  }
+  return best;
 }
-function walkable(x, z) {
-  if (onDeck(x, z) != null) return true;
-  if (!pointInPoly(x, z, M.area)) return false;
-  if (terrainHeight(x, z) == null) return false;
-  return !solids.some((f) => inBox(f, x, z) && pointInPoly(x, z, f));
+const inShelter = (s, x, z, pad = 0) => {
+  const dx = x - s.x, dz = z - s.z;
+  const lx = dx * s.ca - dz * s.sa, lz = dx * s.sa + dz * s.ca;
+  return Math.abs(lx) < s.hw + pad && Math.abs(lz) < s.hd + pad;
+};
+const STEP = 0.45;
+/** Boden unter den Füßen: Gelände/Terrasse, oder Dach bzw. Häuschen, wenn man darüber steht */
+function groundAt(x, z, feet = Infinity) {
+  let g = onDeck(x, z) ?? terrainHeight(x, z);
+  if (g == null) return null;
+  const r = roofAt(x, z);
+  if (r && r.y <= feet + STEP && r.y > g) g = r.y;
+  for (const s of shelters) if (inShelter(s, x, z) && s.top <= feet + STEP && s.top > g) g = s.top;
+  return g;
+}
+function inHouse(x, z) {
+  for (const h of houses) if (inBox(h.foot, x, z) && pointInPoly(x, z, h.foot)) return h;
+  return null;
+}
+/** blockiert an (x, z) für jemanden mit Füßen auf Höhe feet? (Hauswand, Stamm, Häuschen) */
+function solidAt(x, z, feet) {
+  if (inHouse(x, z)) { const r = roofAt(x, z); if (!r || r.y > feet + STEP) return 'house'; }
+  for (const t of trunkCols) if (feet < t.top && Math.hypot(x - t.x, z - t.z) < t.r + 0.22) return 'trunk';
+  for (const s of shelters) if (feet < s.top - STEP && inShelter(s, x, z, 0.15)) return 'shelter';
+  return null;
+}
+function walkable(x, z, feet = -Infinity) {
+  if (onDeck(x, z) != null) return !solidAt(x, z, feet === -Infinity ? onDeck(x, z) : feet);
+  if (!pointInPoly(x, z, M.area) || terrainHeight(x, z) == null) return false;
+  const f = feet === -Infinity ? terrainHeight(x, z) : feet;
+  if (solidAt(x, z, f)) return false;
+  // Körper hat 25 cm Radius: auch rundherum nicht in Wände laufen
+  for (const [ox, oz] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) if (solidAt(x + ox, z + oz, f) === 'house') return false;
+  return true;
 }
 
-// ---------- Spieler: weiche Bewegung ----------
-// Geschwindigkeit baut sich auf und klingt aus, der Blick folgt der Maus mit leichter Trägheit,
-// Kopfwippen und leichtes Schwanken je Schritt, Stufen werden weich ausgeglichen, beim Rennen etwas weiteres Sichtfeld.
-const player = { pos: new THREE.Vector3(), vel: new THREE.Vector2(), vy: 0, yaw: 0, pitch: 0, fly: false, onGround: true, eye: 0 };
+// Farbbälle: wo schlagen sie ein? Gelände, Dach, Wand, Stamm, Häuschen, Laub (schluckt den Ball)
+const _n = new THREE.Vector3();
+function collide(prev, p) {
+  const g = onDeck(p.x, p.z) ?? terrainHeight(p.x, p.z);
+  if (g == null) return p.y < groundLevel - 30 ? { point: p.clone(), normal: _n.set(0, 1, 0).clone(), kind: 'ground' } : null;
+  if (p.y <= g) {
+    // genau auf die Oberfläche zurück
+    const k = (prev.y - g) / Math.max(1e-4, prev.y - p.y);
+    const q = prev.clone().lerp(p, THREE.MathUtils.clamp(k, 0, 1));
+    q.y = (onDeck(q.x, q.z) ?? terrainHeight(q.x, q.z) ?? g);
+    return { point: q, normal: new THREE.Vector3(0, 1, 0), kind: 'ground' };
+  }
+  const r = roofAt(p.x, p.z);
+  if (r && p.y <= r.y + 0.02) {
+    const h = inHouse(prev.x, prev.z);
+    const pr = roofAt(prev.x, prev.z);
+    if (pr && prev.y > pr.y - 0.05) {
+      const [a, b, c] = r.t;
+      const n = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
+      if (n.y < 0) n.negate();
+      return { point: new THREE.Vector3(p.x, r.y, p.z), normal: n, kind: 'roof' };
+    }
+    if (inHouse(p.x, p.z) && !h) return wallHit(prev, p, inHouse(p.x, p.z));
+  }
+  for (const t of trunkCols) {
+    if (p.y > t.top) continue;
+    const d = Math.hypot(p.x - t.x, p.z - t.z);
+    if (d < t.r + R_BALL) { const n = new THREE.Vector3(p.x - t.x, 0, p.z - t.z).normalize(); return { point: new THREE.Vector3(t.x + n.x * t.r, p.y, t.z + n.z * t.r), normal: n, kind: 'wall' }; }
+  }
+  for (const b of blobs) {
+    const dx = (p.x - b.x) / b.rx, dy = (p.y - b.y) / b.ry, dz = (p.z - b.z) / b.rz;
+    if (dx * dx + dy * dy + dz * dz < 1) return { point: p.clone(), normal: new THREE.Vector3(dx, dy, dz).normalize(), kind: 'soft' };
+  }
+  for (const s of shelters) {
+    if (p.y > s.top || p.y < s.y0 || !inShelter(s, p.x, p.z)) continue;
+    if (prev.y > s.top - 0.1) return { point: new THREE.Vector3(p.x, s.top, p.z), normal: new THREE.Vector3(0, 1, 0), kind: 'roof' };
+    const n = new THREE.Vector3(prev.x - p.x, 0, prev.z - p.z).normalize();
+    return { point: prev.clone(), normal: n, kind: 'wall' };
+  }
+  return null;
+}
+const R_BALL = 0.075;
+function wallHit(prev, p, h) {
+  // nächste Kante des Grundrisses: Normale zeigt nach außen
+  let best = null;
+  const f = h.foot;
+  for (let i = 0; i < f.length; i++) {
+    const a = f[i], b = f[(i + 1) % f.length];
+    const ex = b[0] - a[0], ez = b[1] - a[1], L2 = ex * ex + ez * ez;
+    const t = THREE.MathUtils.clamp(((p.x - a[0]) * ex + (p.z - a[1]) * ez) / L2, 0, 1);
+    const cx = a[0] + ex * t, cz = a[1] + ez * t, d = Math.hypot(p.x - cx, p.z - cz);
+    if (!best || d < best.d) best = { d, cx, cz, ex, ez };
+  }
+  const n = new THREE.Vector3(best.ez, 0, -best.ex).normalize();
+  if (n.x * (prev.x - best.cx) + n.z * (prev.z - best.cz) < 0) n.negate();
+  return { point: new THREE.Vector3(best.cx, p.y, best.cz), normal: n, kind: 'wall' };
+}
+
+// ---------- Spieler ----------
+// pos = Füße. Weiche Bewegung: Geschwindigkeit baut sich auf und klingt aus, Blick mit leichter Trägheit,
+// Kopfwippen, Stufen werden weich ausgeglichen, Ducken (C/Strg), Klettern (an der Wand Leertaste halten).
+const player = { pos: new THREE.Vector3(), vel: new THREE.Vector2(), vy: 0, yaw: 0, pitch: 0, fly: false, onGround: true,
+  eye: 0, crouch: 0, climbing: false, climbFrom: 0, dead: false, deadT: 0 };
 const look = { yaw: 0, pitch: 0 };
-let bob = 0, bobAmp = 0, baseFov = 66, fovNow = 66;
+let bob = 0, bobAmp = 0, baseFov = 66, fovNow = 66, shake = 0, land = 0, lastStep = 0;
 const keys = new Set();
 const joy = { x: 0, y: 0 };
+let touchJump = false, touchCrouch = false;
 const damp = THREE.MathUtils.damp;
 
 function goHome() {
@@ -653,19 +770,22 @@ function overview() {
   $('btn-fly').classList.add('on');
   const yaw = 0.75;
   player.pos.set(Math.sin(yaw) * 70, 55, Math.cos(yaw) * 70);
+  player.eye = player.pos.y + EYE;
   setView(yaw, -0.55);
 }
 function setView(yaw, pitch) { player.yaw = look.yaw = yaw; player.pitch = look.pitch = pitch; }
 function teleport(x, z, yaw, pitch) {
-  player.pos.set(x, (groundAt(x, z) ?? 0) + EYE, z);
-  player.eye = player.pos.y;
+  player.pos.set(x, groundAt(x, z) ?? 0, z);
+  player.eye = player.pos.y + EYE;
   player.vel.set(0, 0); player.vy = 0;
-  player.fly = false; $('btn-fly').classList.remove('on');
+  player.fly = false; player.climbing = false; $('btn-fly').classList.remove('on');
   setView(yaw, pitch);
 }
 
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.code === 'Tab') { e.preventDefault(); $('scores').classList.add('big'); }
+  if (keys.has(e.code)) return;
   keys.add(e.code);
   if (e.code === 'KeyF') toggleFly();
   if (e.code === 'KeyH') goHome();
@@ -673,24 +793,42 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyL') $('btn-mood').click();
   if (e.code === 'KeyG') $('btn-quality').click();
   if (e.code === 'KeyR') randomSpot();
-  if (e.code === 'KeyE') fire();
-  if (e.code === 'Space' && !player.fly && player.onGround) { player.vy = JUMP; player.onGround = false; }
+  if (e.code === 'KeyM') { sfx.muted = !sfx.muted; feed(sfx.muted ? 'Ton aus' : 'Ton an'); }
+  if (e.code === 'Space') jumpOrClimb();
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Tab') $('scores').classList.remove('big'); });
+addEventListener('blur', () => { keys.clear(); firing = false; });
 
 function toggleFly() {
+  if (game.playing) return feed('Fliegen geht nur außerhalb einer Runde');
   player.fly = !player.fly;
   $('btn-fly').classList.toggle('on', player.fly);
   if (!player.fly) {
-    if (groundAt(player.pos.x, player.pos.z) == null || !walkable(player.pos.x, player.pos.z)) goHome();
+    if (groundAt(player.pos.x, player.pos.z) == null || !walkable(player.pos.x, player.pos.z, player.pos.y)) goHome();
     player.vy = 0;
-    player.eye = player.pos.y;
   }
+}
+const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+function wallAhead(reach = 0.8) {
+  // Hauswand oder Häuschen direkt voraus, oben erreichbar (bis 16 m)
+  fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  for (const d of [0.32, 0.5, reach]) {
+    const x = player.pos.x + fwd.x * d, z = player.pos.z + fwd.z * d;
+    const s = solidAt(x, z, player.pos.y);
+    if (s === 'house') { const r = roofAt(x, z); if (r && r.y - player.pos.y < 16) return s; }
+    if (s === 'shelter') return s;
+  }
+  return null;
+}
+function jumpOrClimb() {
+  if (player.fly || player.dead) return;
+  fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  if (!player.climbing && wallAhead()) { player.climbing = true; player.climbFrom = player.pos.y; player.vy = 0; return; }
+  if (player.onGround && !player.climbing) { player.vy = JUMP; player.onGround = false; }
 }
 
 const canvas = renderer.domElement;
-let locked = false;
+let locked = false, firing = false;
 document.addEventListener('pointerlockchange', () => (locked = document.pointerLockElement === canvas));
 document.addEventListener('mousemove', (e) => { if (locked) turn(e.movementX * 0.0022, e.movementY * 0.0022); });
 function turn(dx, dy) {
@@ -698,9 +836,10 @@ function turn(dx, dy) {
   look.pitch = THREE.MathUtils.clamp(look.pitch - dy, -1.5, 1.5);
 }
 canvas.addEventListener('click', () => { if (!isTouch && !locked) canvas.requestPointerLock(); });
-canvas.addEventListener('mousedown', (e) => { if (locked && e.button === 0) fire(); });
+canvas.addEventListener('mousedown', (e) => { if (locked && e.button === 0) { firing = true; fire(); } });
+addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
 
-// Touch: linke Seite = gehen (wenig schieben = gehen, ganz = rennen), rechte Seite = umsehen
+// Touch: linke Seite = gehen (ganz durchziehen = rennen), rechte Seite = umsehen, Knöpfe für Werfen/Springen/Ducken
 const touches = new Map();
 canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType !== 'touch') return;
@@ -724,68 +863,361 @@ const endTouch = (e) => {
 };
 canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
+const holdBtn = (id, on, off) => {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); on(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => off());
+};
+holdBtn('btn-fire', () => { firing = true; fire(); }, () => (firing = false));
+holdBtn('btn-jump', () => { touchJump = true; jumpOrClimb(); }, () => (touchJump = false));
+holdBtn('btn-crouch', () => (touchCrouch = !touchCrouch), () => {});
 
-const fwd = new THREE.Vector3(), right = new THREE.Vector3();
 function update(dt) {
-  // Blick: weich nachziehen (auf dem Handy etwas direkter)
   const k = isTouch ? 30 : 22;
   player.yaw = damp(player.yaw, look.yaw, k, dt);
   player.pitch = damp(player.pitch, look.pitch, k, dt);
-
-  let mx = dead ? 0 : joy.x, mz = dead ? 0 : -joy.y;
-  if (!dead && (keys.has('KeyW') || keys.has('ArrowUp'))) mz += 1;
-  if (!dead && (keys.has('KeyS') || keys.has('ArrowDown'))) mz -= 1;
-  if (!dead && (keys.has('KeyA') || keys.has('ArrowLeft'))) mx -= 1;
-  if (!dead && (keys.has('KeyD') || keys.has('ArrowRight'))) mx += 1;
+  const p = player.pos;
+  const frozen = player.dead || !$('start').classList.contains('hidden');
+  let mx = frozen ? 0 : joy.x, mz = frozen ? 0 : -joy.y;
+  if (!frozen) {
+    if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  }
+  const crouchKey = !player.fly && !frozen && (keys.has('KeyC') || keys.has('ControlLeft') || touchCrouch);
+  player.crouch = damp(player.crouch, crouchKey && !player.climbing ? 1 : 0, 12, dt);
   const push = Math.min(1, Math.hypot(mx, mz));
-  const fast = keys.has('ShiftLeft') || keys.has('ShiftRight') || (isTouch && Math.hypot(joy.x, joy.y) > 0.92);
-  const speed = player.fly ? FLY * (fast ? 3 : 1) : fast ? RUN : WALK;
+  const fast = !crouchKey && (keys.has('ShiftLeft') || keys.has('ShiftRight') || (isTouch && Math.hypot(joy.x, joy.y) > 0.92));
+  const speed = player.fly ? FLY * (fast ? 3 : 1) : (fast ? RUN : WALK) * (1 - player.crouch * 0.55);
   const len = Math.hypot(mx, mz);
   if (len > 0) { mx /= len; mz /= len; }
   fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   right.set(-fwd.z, 0, fwd.x);
   const tx = (fwd.x * mz + right.x * mx) * speed * push, tz = (fwd.z * mz + right.z * mx) * speed * push;
-  // anfahren schneller als ausrollen, in der Luft träger
-  const grip = player.fly ? 4 : !player.onGround ? 2 : push > 0 ? 9 : 11;
+  const grip = player.fly ? 4 : !player.onGround ? 2.5 : push > 0 ? 10 : 12;
   player.vel.x = damp(player.vel.x, tx, grip, dt);
   player.vel.y = damp(player.vel.y, tz, grip, dt);
-  const dx = player.vel.x * dt, dz = player.vel.y * dt;
-  const p = player.pos;
   let moved = 0;
   if (player.fly) {
-    p.x += dx; p.z += dz;
+    p.x += player.vel.x * dt; p.z += player.vel.y * dt;
     if (keys.has('Space')) p.y += speed * dt;
     if (keys.has('KeyC')) p.y -= speed * dt;
     const g = groundAt(p.x, p.z);
     if (g != null) p.y = Math.max(p.y, g + 0.5);
-    player.eye = p.y;
+    player.eye = p.y + EYE;
+  } else if (!player.climbing && !frozen && (keys.has('Space') || touchJump) && wallAhead(0.75) && (push > 0 || !player.onGround)) {
+    player.climbing = true; player.climbFrom = p.y; player.vy = 0;
+  } else if (player.climbing) {
+    // Klettern: hoch, solange Leertaste/vorwärts gehalten wird; oben angekommen nach vorn aufs Dach
+    const hold = keys.has('Space') || keys.has('KeyW') || keys.has('ArrowUp') || touchJump || joy.y < -0.3;
+    player.vel.set(0, 0);
+    if (!hold || frozen) { player.climbing = false; }
+    else {
+      p.y += 2.8 * dt;
+      moved = 2.8 * dt * 0.6;
+      const ax = p.x + fwd.x * 0.6, az = p.z + fwd.z * 0.6;
+      if (!solidAt(ax, az, p.y)) {
+        const g = groundAt(ax, az, p.y);
+        if (g != null && g <= p.y + 0.05) { p.x = ax; p.z = az; p.y = g; player.climbing = false; player.onGround = true; land = 0.4; sfx.step(0, 0, false); }
+      } else if (!wallAhead(0.7)) player.climbing = false;
+      if (p.y - player.climbFrom > 16) player.climbing = false;
+    }
+    player.vy = 0;
+    player.eye = damp(player.eye, p.y + EYE, 18, dt);
   } else {
     const ox = p.x, oz = p.z;
-    if (walkable(p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; }
-    else if (walkable(p.x + dx, p.z)) { p.x += dx; player.vel.y *= 0.5; }
-    else if (walkable(p.x, p.z + dz)) { p.z += dz; player.vel.x *= 0.5; }
+    const dx = player.vel.x * dt, dz = player.vel.y * dt;
+    if (walkable(p.x + dx, p.z + dz, p.y)) { p.x += dx; p.z += dz; }
+    else if (walkable(p.x + dx, p.z, p.y)) { p.x += dx; player.vel.y *= 0.5; }
+    else if (walkable(p.x, p.z + dz, p.y)) { p.z += dz; player.vel.x *= 0.5; }
     else player.vel.set(0, 0);
     moved = Math.hypot(p.x - ox, p.z - oz);
-    const g = groundAt(p.x, p.z) ?? p.y - EYE;
+    const g = groundAt(p.x, p.z, p.y) ?? p.y;
     player.vy -= GRAVITY * dt;
     p.y += player.vy * dt;
-    if (p.y <= g + EYE) { p.y = g + EYE; player.vy = 0; player.onGround = true; }
-    // Stufen und Hangkanten weich ausgleichen, Sprünge direkt
-    player.eye = player.onGround && Math.abs(player.eye - p.y) < 0.6 ? damp(player.eye, p.y, 14, dt) : p.y;
+    const wasAir = !player.onGround;
+    player.onGround = false;
+    if (p.y <= g) {
+      if (wasAir && player.vy < -6) { land = Math.min(1, -player.vy / 14); sfx.step(0, 0, false); }
+      p.y = g; player.vy = 0; player.onGround = true;
+    }
+    // vom Dach gelaufen: ab hier fallen
+    const eyeH = THREE.MathUtils.lerp(EYE, CROUCH_EYE, player.crouch);
+    player.eye = player.onGround && Math.abs(player.eye - (p.y + eyeH)) < 0.6 ? damp(player.eye, p.y + eyeH, 14, dt) : p.y + eyeH;
   }
-  // Schritte: Kopf wippt bei jedem Schritt, schwankt leicht zur Seite
+  // Schritte: Kopf wippt, schwankt leicht zur Seite, leises Schrittgeräusch
   const sp = dt ? moved / dt : 0;
   bob += moved * Math.PI / (sp > 4 ? 2.1 : 1.45);
-  bobAmp = damp(bobAmp, player.onGround && !player.fly ? Math.min(1.2, sp / 4.2) : 0, 8, dt);
+  if (player.onGround && Math.floor(bob / Math.PI) !== lastStep) { lastStep = Math.floor(bob / Math.PI); if (sp > 0.5) sfx.step(0, 0, player.crouch > 0.5); }
+  bobAmp = damp(bobAmp, (player.onGround || player.climbing) && !player.fly ? Math.min(1.2, sp / 4.2) : 0, 8, dt);
+  land = Math.max(0, land - dt * 3);
+  shake = Math.max(0, shake - dt * 2.5);
   const sway = Math.sin(bob) * 0.022 * bobAmp;
-  camera.position.set(p.x + right.x * sway, player.eye - Math.abs(Math.sin(bob)) * 0.055 * bobAmp, p.z + right.z * sway);
-  camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004 * bobAmp, player.yaw, -sway * 0.2);
-  fovNow = damp(fovNow, baseFov + (sp > 4.5 ? 5 : 0), 4, dt);
+  const sx = (Math.random() - 0.5) * shake * 0.06, sy = (Math.random() - 0.5) * shake * 0.06;
+  let ey = player.eye - Math.abs(Math.sin(bob)) * 0.055 * bobAmp - Math.sin(land * Math.PI) * 0.12;
+  let roll = -sway * 0.2;
+  if (player.dead) {
+    // umgefallen: Blick sinkt zur Seite
+    player.deadT = Math.min(1, player.deadT + dt * 1.8);
+    const k = 1 - (1 - player.deadT) ** 3;
+    ey = p.y + THREE.MathUtils.lerp(player.eye - p.y, 0.35, k);
+    roll += k * 1.2;
+  }
+  camera.position.set(p.x + right.x * sway + sx, ey + sy, p.z + right.z * sway);
+  camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004 * bobAmp + sy, player.yaw + sx, roll);
+  fovNow = damp(fovNow, baseFov + (sp > 4.5 ? 6 : 0) - player.crouch * 3, 4, dt);
   if (Math.abs(camera.fov - fovNow) > 0.01) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
   sky.position.copy(camera.position);
-  U.player.value.set(p.x, player.fly ? p.y + 100 : p.y, p.z);
+  U.player.value.set(p.x, player.fly ? p.y + 100 : p.y + EYE, p.z);
   const heading = ((-player.yaw / DEG) % 360 + 360) % 360;
-  $('pos').textContent = `${(p.y - EYE + M.base).toFixed(1)} m ü. NHN · Blick ${Math.round(heading)}°`;
+  $('pos').textContent = `${(p.y + M.base).toFixed(1)} m ü. NHN · Blick ${Math.round(heading)}°${player.climbing ? ' · klettert' : ''}`;
+}
+
+// ---------- Startorte ----------
+function areaBox() {
+  const xs = M.area.map((p) => p[0]), zs = M.area.map((p) => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+}
+/** zufällige freie Stelle, nicht am Rand; im Team-Modus in der eigenen Hälfte, sonst möglichst weit weg von den anderen */
+function spotFor(team = -1) {
+  const b = areaBox();
+  const others = game.dots();
+  let best = null;
+  for (let i = 0, found = 0; i < 600 && found < 14; i++) {
+    let x = b.x0 + Math.random() * (b.x1 - b.x0), z = b.z0 + Math.random() * (b.z1 - b.z0);
+    if (team === 0) x = b.x0 + 8 + Math.random() * (b.x1 - b.x0) * 0.3;
+    if (team === 1) x = b.x1 - 8 - Math.random() * (b.x1 - b.x0) * 0.3;
+    if (!(walkable(x, z) && walkable(x + 3, z) && walkable(x - 3, z) && walkable(x, z + 3) && walkable(x, z - 3))) continue;
+    found++;
+    const d = others.length ? Math.min(...others.map((o) => Math.hypot(o.x - x, o.z - z))) : Math.random() * 100;
+    if (!best || d > best.d) best = { x, z, d };
+  }
+  return best;
+}
+function randomSpot(team = game.active ? game.myTeam : -1) {
+  if (!M) return;
+  if (game.playing && player.dead) return;
+  const s = spotFor(team);
+  if (!s) return;
+  // Blick zur Dorfmitte, damit man gleich etwas sieht
+  teleport(s.x, s.z, Math.atan2(s.x, s.z), -3 * DEG);
+}
+function spawnAt(kind, slot, team) {
+  const o = M.objects;
+  if (!kind || kind === 'zufall' || team >= 0) return randomSpot(team);
+  let x, z, yaw;
+  if (kind === 'strasse') { x = 5; z = 15; yaw = 2.6; }
+  else if (kind === 'haltestelle') { const [hx, hz] = o.haltestellen[0]; x = hx + 1.5; z = hz + 1.5; yaw = 2.6; }
+  else { x = o.platten.x; z = o.platten.z; yaw = o.platten.yaw + Math.PI; }
+  const side = (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 1.4;
+  const sx = x + Math.cos(yaw) * side, sz = z - Math.sin(yaw) * side;
+  if (walkable(sx, sz)) teleport(sx, sz, yaw, -4 * DEG); else teleport(x, z, yaw, -4 * DEG);
+}
+function enterWorld() { $('start').classList.add('hidden'); if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {}); }
+
+// ---------- Farbstock ----------
+const TANK = 8, REFILL = 0.42, RATE = 0.26;
+let ammo = TANK, refillT = 0, lastShot = 0;
+const listenerPan = (pt) => {
+  const d = pt.distanceTo(camera.position);
+  const v = pt.clone().sub(camera.position).normalize();
+  return { dist: d, pan: v.dot(right) };
+};
+const paint = makePaint({
+  scene, camera, collide, paintMap,
+  groundAt: (x, z, feet) => groundAt(x, z, feet),
+});
+const soloHex = () => game.myHex;
+function fire() {
+  if (!M || player.dead || player.fly || !$('start').classList.contains('hidden') || game.counting) return;
+  const now = performance.now();
+  if (now - lastShot < RATE * 1000) return;
+  if (ammo < 1) { if (now - lastShot > 300) { sfx.empty(); lastShot = now - RATE * 500; } return; }
+  lastShot = now;
+  ammo -= 1;
+  refillT = 0;
+  const s = paint.shoot(soloHex(), game.active ? game.id : -1);
+  sfx.throw(0, 0.1);
+  game.shot(s.o, s.v);
+}
+function feed(html, cls = '') {
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  if (cls) el.className = cls;
+  $('feed').prepend(el);
+  while ($('feed').children.length > 5) $('feed').lastChild.remove();
+  setTimeout(() => el.classList.add('out'), 3800);
+  setTimeout(() => el.remove(), 4500);
+}
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Farbe auf dem Bildschirm, wenn man getroffen wird: Kleckse am Rand, die langsam ablaufen
+const sp = $('screen-paint'), spx = sp.getContext('2d');
+let spAlpha = 0;
+function screenSplat(hex, n = 3) {
+  sp.width = innerWidth; sp.height = innerHeight;
+  spAlpha = 1;
+  spx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < n; i++) {
+    const edge = Math.random();
+    const x = edge < 0.5 ? (Math.random() < 0.5 ? Math.random() * 0.25 : 0.75 + Math.random() * 0.25) * innerWidth : Math.random() * innerWidth;
+    const y = edge >= 0.5 ? (Math.random() < 0.5 ? Math.random() * 0.25 : 0.75 + Math.random() * 0.25) * innerHeight : Math.random() * innerHeight;
+    const r = 50 + Math.random() * 90;
+    spx.fillStyle = hex;
+    spx.globalAlpha = 0.85;
+    spx.beginPath(); spx.arc(x, y, r, 0, 7); spx.fill();
+    for (let k = 0; k < 14; k++) { const a = Math.random() * 6.28, d = r * (0.9 + Math.random() * 0.8); spx.beginPath(); spx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 4 + Math.random() * r * 0.22, 0, 7); spx.fill(); }
+    for (let k = 0; k < 4; k++) { const dx = x + (Math.random() - 0.5) * r * 1.2, w = 6 + Math.random() * 12; spx.fillRect(dx - w / 2, y, w, r * (1 + Math.random() * 2)); }
+  }
+  sp.style.opacity = '1';
+}
+function hitMarker(head, kill) {
+  const m = $('hitmark');
+  m.className = 'show' + (head ? ' head' : '') + (kill ? ' kill' : '');
+  clearTimeout(hitMarker.t);
+  hitMarker.t = setTimeout(() => (m.className = ''), kill ? 450 : 220);
+}
+function damageFrom(pos) {
+  if (!pos) return;
+  const a = Math.atan2(pos.x - player.pos.x, pos.z - player.pos.z);
+  const rel = -(a - (player.yaw + Math.PI));
+  const d = $('dmgdir');
+  d.style.transform = `rotate(${rel}rad)`;
+  d.classList.remove('show'); void d.offsetWidth; d.classList.add('show');
+}
+
+// ---------- Spiel ----------
+const game = setupGame({
+  scene,
+  me: () => ({ x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, c: player.crouch, cl: player.climbing, fly: player.fly }),
+  getMood: () => moodIx,
+  setMood: (i) => { if (MOODS[i] && i !== moodIx) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
+  enter: (spawn, slot, team) => {
+    if (spawn !== null && M) { player.dead = false; player.deadT = 0; ammo = TANK; spawnAt(spawn, slot, team); }
+    enterWorld();
+  },
+  makeFigure: (name, shirt, paintHex) => makeAvatar({ name, color: shirt, paintColor: paintHex }),
+  onShot: (o, v, hex, owner) => {
+    paint.fire(o, v, hex, owner);
+    const lp = listenerPan(new THREE.Vector3(o[0], o[1], o[2]));
+    sfx.throw(lp.dist, lp.pan);
+  },
+  onDamage: (e) => {
+    const at = e.at ? new THREE.Vector3(...e.at) : null;
+    if (e.fig && at) { e.fig.av.paintAt(at, e.hex, e.zone === 'head' ? 0.09 : 0.13); if (e.shooterPos) e.fig.av.flinch(Math.atan2(e.shooterPos.x - at.x, e.shooterPos.z - at.z)); }
+    if (e.meTarget) {
+      sfx.hurt();
+      shake = Math.min(1, shake + 0.6);
+      screenSplat(e.hex, e.zone === 'head' ? 4 : 2);
+      damageFrom(e.shooterPos);
+    }
+    if (e.meShooter) { hitMarker(e.zone === 'head', e.hp <= 0); sfx.hitMarker(e.zone === 'head'); }
+    hud();
+  },
+  onKilled: (e) => {
+    feed(`<b style="color:${e.byHex}">${esc(e.byName)}</b> <span class="ico">${e.head ? '🎯' : '🎨'}</span> <b style="color:${e.targetHex}">${esc(e.targetName)}</b>`, e.meTarget || e.meShooter ? 'mine' : '');
+    if (e.meShooter) { sfx.kill(); bigMsg(`Erwischt: ${esc(e.targetName)}${e.head ? ' · Kopftreffer!' : ''}`, e.targetHex); }
+    if (e.meTarget) {
+      sfx.out();
+      player.dead = true; player.deadT = 0; player.climbing = false; firing = false;
+      $('dead').classList.remove('hidden');
+      $('dead-by').innerHTML = `Erwischt von <b style="color:${e.byHex}">${esc(e.byName)}</b>${e.head ? ' – Kopftreffer' : ''}`;
+      deadUntil = performance.now() + 3200;
+    }
+  },
+  onHp: (m) => {
+    if (m.respawn) {
+      player.dead = false; player.deadT = 0; ammo = TANK;
+      $('dead').classList.add('hidden');
+      sp.style.opacity = '0';
+      randomSpot(game.mode === 'team' ? game.myTeam : -1);
+    } else sfx.regen();
+    hud();
+  },
+  onPhase: (phase, info) => {
+    $('endscreen').classList.add('hidden');
+    if (phase === 'play') {
+      countBeeps = -1;
+      paint.color = game.myHex;
+      $('dead').classList.add('hidden');
+    } else if (phase === 'end') {
+      const r = info.results;
+      sfx.fanfare(r.won);
+      $('end-title').textContent = r.winner;
+      $('end-title').style.color = r.team ? (r.scores[0] > r.scores[1] ? TEAMS[0].hex : r.scores[1] > r.scores[0] ? TEAMS[1].hex : '') : '';
+      $('end-sub').textContent = r.team ? `Rot ${r.scores[0]} : ${r.scores[1]} Blau` : (r.won ? 'Glückwunsch!' : 'Nächste Runde gehört dir.');
+      $('end-list').innerHTML = r.rows.map((p, i) => `<li${p.id === info.me ? ' class="me"' : ''}><span class="pl">${i + 1}.</span><span class="dot" style="background:${game.paintOf(p)}"></span><span class="nm">${esc(p.name)}</span><b>${p.k}</b><span class="d">✖ ${p.d}</span></li>`).join('');
+      $('endscreen').classList.remove('hidden');
+      player.dead = false;
+      $('dead').classList.add('hidden');
+      document.exitPointerLock?.();
+    } else if (phase === 'lobby') {
+      $('start').classList.remove('hidden');
+      game.view();
+    } else if (phase === 'pre') {
+      player.dead = false;
+      $('dead').classList.add('hidden');
+    }
+    hud();
+  },
+  feed: (t) => feed(esc(t), 'info'),
+  hud: () => hud(),
+  preview: (hex) => { paint.color = hex; },
+});
+paint.color = game.myHex;
+let deadUntil = 0, countBeeps = -1;
+function bigMsg(html, hex) {
+  const el = $('bigmsg');
+  el.innerHTML = html;
+  el.style.color = hex || '';
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+}
+
+// ---------- Anzeige ----------
+function hud() {
+  const on = game.active && (game.phase === 'play' || game.phase === 'end');
+  document.body.classList.toggle('ingame', on);
+  // Lebenspunkte als Farbtropfen
+  const hp = game.hp;
+  $('hud-hp').innerHTML = Array.from({ length: HP }, (_, i) => `<span class="drop${i < hp ? '' : ' gone'}"></span>`).join('');
+  // Trefferliste
+  const el = $('scores');
+  if (!on) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const team = game.mode === 'team';
+  const rows = [...game.roster()].sort((a, b) => b.k - a.k || a.d - b.d);
+  let html = team
+    ? `<div class="teams"><span style="color:${TEAMS[0].hex}">Rot <b>${game.teamScore(0)}</b></span><span style="color:${TEAMS[1].hex}"><b>${game.teamScore(1)}</b> Blau</span></div>`
+    : '<div class="h">Treffer</div>';
+  html += rows.map((p) => `<div class="r${p.id === game.id ? ' me' : ''}${p.hp <= 0 ? ' out' : ''}"><span class="dot" style="background:${game.paintOf(p)}"></span><span class="n">${esc(p.name)}</span><span class="hp">${'●'.repeat(Math.max(0, p.hp))}${'○'.repeat(Math.max(0, HP - p.hp))}</span><b>${p.k}</b><span class="d">✖${p.d}</span></div>`).join('');
+  el.innerHTML = html;
+}
+function hudTick() {
+  if (game.phase === 'play') {
+    const t = game.counting ? 0 : game.timeLeft;
+    const m = Math.floor(t / 60000), s = Math.floor((t % 60000) / 1000);
+    $('hud-timer').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    $('hud-timer').classList.toggle('low', t < 30000 && !game.counting);
+    if (game.counting) {
+      const c = Math.ceil(game.countLeft / 1000);
+      $('count').textContent = c;
+      $('count').classList.remove('hidden');
+      if (c !== countBeeps) { countBeeps = c; sfx.beep(false); }
+    } else if (!$('count').classList.contains('hidden')) {
+      $('count').textContent = 'Los!';
+      if (countBeeps !== 0) { countBeeps = 0; sfx.beep(true); setTimeout(() => $('count').classList.add('hidden'), 700); }
+    }
+  }
+  if (player.dead) {
+    const left = Math.max(0, deadUntil - performance.now());
+    $('dead-left').textContent = left > 0 ? `Weiter in ${Math.ceil(left / 1000)} …` : 'Gleich geht’s weiter …';
+  }
+  // Farbtank
+  $('hud-ammo-fill').style.width = `${(ammo / TANK) * 100}%`;
+  $('hud-ammo').classList.toggle('empty', ammo < 1);
+  // Bildschirmfarbe läuft langsam ab
+  if (spAlpha > 0) { spAlpha = Math.max(0, spAlpha - 0.006); sp.style.opacity = String(Math.min(1, spAlpha * 1.4)); sp.style.transform = `translateY(${(1 - spAlpha) * 40}px)`; }
 }
 
 // ---------- Übersichtskarte ----------
@@ -830,7 +1262,12 @@ function drawMinimap() {
     mctx = real;
   }
   mctx.drawImage(mapView.bg, 0, 0);
-  for (const d of together.dots()) {
+  // Farbe am Boden auf der Karte
+  mctx.globalAlpha = 0.8;
+  const ps = paintMap.size;
+  mctx.drawImage(paintMap.texture.image, tx(-ps / 2), tz(-ps / 2), ps * k, ps * k);
+  mctx.globalAlpha = 1;
+  for (const d of game.dots()) {
     mctx.fillStyle = d.color; mctx.strokeStyle = '#222'; mctx.lineWidth = 1;
     mctx.beginPath(); mctx.arc(tx(d.x), tz(d.z), 4.5, 0, 7); mctx.fill(); mctx.stroke();
   }
@@ -844,7 +1281,7 @@ function drawMinimap() {
   mctx.restore();
 }
 mini.addEventListener('click', (e) => {
-  if (!mapView) return;
+  if (!mapView || game.playing) return;
   const r = mini.getBoundingClientRect();
   const x = mapView.cx + ((e.clientX - r.left) / r.width * mini.width - mini.width / 2) / mapView.k;
   const z = mapView.cz + ((e.clientY - r.top) / r.height * mini.width - mini.width / 2) / mapView.k;
@@ -853,12 +1290,16 @@ mini.addEventListener('click', (e) => {
 });
 
 $('btn-fly').onclick = toggleFly;
-$('btn-home').onclick = goHome;
-$('btn-overview').onclick = overview;
-$('btn-help').onclick = () => { together.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
+$('btn-home').onclick = () => { if (game.playing) return feed('Während der Runde: 🎲 Zufallsort'); goHome(); };
+$('btn-overview').onclick = () => { if (game.playing) return feed('Übersicht geht nur außerhalb einer Runde'); overview(); };
+$('btn-help').onclick = () => { game.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
+$('btn-together').onclick = () => { game.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
 $('btn-start').onclick = () => enterWorld();
+$('btn-random-spot').onclick = () => randomSpot();
+$('end-close').onclick = () => $('endscreen').classList.add('hidden');
 addEventListener('resize', resize);
 
+// ---------- Hauptschleife ----------
 const lastG = new THREE.Vector3();
 const moved2 = (p) => { if (p.distanceTo(lastG) < 8) return false; lastG.copy(p); return true; };
 const clock = new THREE.Clock();
@@ -866,11 +1307,27 @@ let frame = 0;
 renderer.setAnimationLoop(() => {
   if (!grass) return;
   const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
   U.time.value = clock.elapsedTime;
   update(dt);
-  together.update(dt, performance.now());
-  paint.update(dt, bob, together.targets(), (id) => together.hit(id));
-  $('cross').classList.toggle('hidden', !$('start').classList.contains('hidden'));
+  game.update(dt, now);
+  // Farbtank füllt sich, wenn man kurz nicht wirft
+  refillT += dt;
+  if (refillT > 0.5 && ammo < TANK) { ammo = Math.min(TANK, ammo + dt / REFILL); }
+  if (firing) fire();
+  paint.charging = 0;
+  paint.visible = !player.dead && !player.fly;
+  paint.update(dt, bob, player.crouch, game.targets(), (owner, id, zone, pt) => {
+    if (owner === game.id && game.active) {
+      const t = game.targets().find((q) => q.id === id);
+      if (!t?.friend) game.hit(id, zone, [+pt.x.toFixed(2), +pt.y.toFixed(2), +pt.z.toFixed(2)]);
+    }
+    const lp = listenerPan(pt);
+    sfx.splat(lp.dist, lp.pan);
+  }, (pt) => { const lp = listenerPan(pt); if (lp.dist < 40) sfx.splat(lp.dist, lp.pan); });
+  if (frame % 6 === 0) paintMap.flush();
+  if (frame % 4 === 0) hudTick();
+  $('cross').classList.toggle('hidden', !$('start').classList.contains('hidden') || player.fly);
   scene.fog.near = clock.elapsedTime * 0.6;         // Wind im Nebel
   if (grass && (frame % 4 === 0 || moved2(player.pos))) grass.update(player.pos.x, player.pos.z);
   renderer.setRenderTarget(post.target);
@@ -879,79 +1336,7 @@ renderer.setAnimationLoop(() => {
   if (frame++ % 3 === 0) drawMinimap();
 });
 
-// ---------- Zufallsort, Farbstock, Treffer ----------
-function randomSpot() {
-  if (!M) return;
-  const xs = M.area.map((p) => p[0]), zs = M.area.map((p) => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-  for (let i = 0; i < 400; i++) {
-    const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
-    // nicht direkt am Rand des Dioramas
-    if (walkable(x, z) && walkable(x + 3, z) && walkable(x - 3, z) && walkable(x, z + 3) && walkable(x, z - 3)) {
-      teleport(x, z, Math.random() * Math.PI * 2, -3 * DEG);
-      return;
-    }
-  }
-}
-function blocked(x, y, z) {
-  for (const f of solids) if (inBox(f, x, z) && y < tops.get(f) && pointInPoly(x, z, f)) return true;
-  return false;
-}
-const paint = makePaint({ scene, camera, groundAt, blocked });
-let dead = false, lastShot = 0;
-function fire() {
-  if (dead || !M || !$('start').classList.contains('hidden')) return;
-  const now = performance.now();
-  if (now - lastShot < 220) return;
-  lastShot = now;
-  const s = paint.shoot();
-  together.shot(s.o, s.v);
-}
-function feed(text) {
-  const el = document.createElement('div');
-  el.textContent = text;
-  $('feed').prepend(el);
-  setTimeout(() => el.classList.add('out'), 3500);
-  setTimeout(() => el.remove(), 4200);
-}
-function killedBy(byName) {
-  dead = true;
-  $('hit').classList.remove('hidden');
-  $('hit-text').textContent = `Getroffen von ${byName}!`;
-  setTimeout(() => { dead = false; $('hit').classList.add('hidden'); randomSpot(); }, 2500);
-}
-$('btn-random-spot').onclick = randomSpot;
-$('btn-fire').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
-
-// Startpunkte für den gemeinsamen Spaziergang; jede Person steht ein Stück neben der vorigen
-function spawnAt(kind, slot) {
-  const o = M.objects;
-  let x, z, yaw;
-  if (kind === 'strasse') { x = 5; z = 15; yaw = 2.6; }
-  else if (kind === 'haltestelle') { const [hx, hz] = o.haltestellen[0]; x = hx + 1.5; z = hz + 1.5; yaw = 2.6; }
-  else { x = o.platten.x; z = o.platten.z; yaw = o.platten.yaw + Math.PI; }
-  const side = (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 1.4;
-  const sx = x + Math.cos(yaw) * side, sz = z - Math.sin(yaw) * side;
-  if (walkable(sx, sz)) teleport(sx, sz, yaw, -4 * DEG); else teleport(x, z, yaw, -4 * DEG);
-}
-function enterWorld() { $('start').classList.add('hidden'); if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {}); }
-
-const together = setupTogether({
-  scene,
-  me: () => ({ x: player.pos.x, y: player.pos.y - EYE, z: player.pos.z, yaw: player.yaw, fly: player.fly }),
-  getMood: () => moodIx,
-  setMood: (i) => { if (MOODS[i] && i !== moodIx) { moodIx = i; store.set('pinnow-dorf-stimmung', i); applyMood(); } },
-  start: (spawn, slot) => { if (spawn && M) spawnAt(spawn, slot); enterWorld(); },
-  onShot: (o, v) => paint.fire(o, v),
-  onKilled: (by, target, byName, targetName, meHit) => {
-    feed(`${byName} hat ${targetName} getroffen`);
-    if (meHit) killedBy(byName);
-  },
-  teleport: (x, z, yaw) => { if (walkable(x, z)) teleport(x, z, yaw, 0); else if (walkable(x - 2.4, z - 2.4)) teleport(x - 2.4, z - 2.4, yaw, 0); },
-});
-$('btn-together').onclick = () => { together.view(); $('start').classList.remove('hidden'); document.exitPointerLock?.(); };
-
-window.pinnow = { tg: together, look, fire, randomSpot, player, teleport, goHome, overview, groundAt, setMood: (i) => { moodIx = i; applyMood(); }, renderer };
+window.pinnow = { _update: (dt) => update(dt), player, look, teleport, goHome, overview, groundAt, roofAt, solidAt, wallAhead, fire, randomSpot, game, setMood: (i) => { moodIx = i; applyMood(); }, renderer, keys };
 
 load().catch((err) => {
   console.error(err);
