@@ -109,6 +109,10 @@ export const sfx = {
     if (!ensure()) return; const t = ctx.currentTime, o = out(0, 0.4);
     tone(o, t, 0.15, 500, 900, 'sine', 0.15);
   },
+  chat() {
+    if (!ensure()) return; const t = ctx.currentTime, o = out(0, 0.5);
+    tone(o, t, 0.09, 880, 880, 'sine', 0.12); tone(o, t + 0.09, 0.12, 1320, 1320, 'sine', 0.1);
+  },
   empty() {
     if (!ensure()) return; const t = ctx.currentTime, o = out(0, 0.5);
     tone(o, t, 0.05, 300, 250, 'square', 0.06);

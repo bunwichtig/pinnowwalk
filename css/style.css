@@ -23,13 +23,13 @@ button.on { background: var(--accent); color: #222; }
 kbd { display: inline-block; padding: 0 5px; margin: 0 1px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
 code { font-size: 12px; }
 
-#start { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); text-align: center; }
-#start #help { text-align: left; color: var(--muted); }
-#start button { margin-top: 8px; padding: 10px 22px; font-size: 16px; background: var(--accent); color: #222; border: 0; }
+body:not(.dorf) #start { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 32px)); text-align: center; }
+body:not(.dorf) #start #help { text-align: left; color: var(--muted); }
+body:not(.dorf) #start button { margin-top: 8px; padding: 10px 22px; font-size: 16px; background: var(--accent); color: #222; border: 0; }
 #sites { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }
-#start #sites button { margin: 0; padding: 8px 14px; font-size: 14px; background: rgba(255,255,255,0.12); color: var(--text);
+body:not(.dorf) #start #sites button { margin: 0; padding: 8px 14px; font-size: 14px; background: rgba(255,255,255,0.12); color: var(--text);
   border: 1px solid var(--line); }
-#start #sites button.on { background: #fff; color: #222; }
+body:not(.dorf) #start #sites button.on { background: #fff; color: #222; }
 #loading { margin: 8px 0; color: var(--accent); }
 
 #hud { position: fixed; left: 12px; top: 10px; z-index: 5; pointer-events: none; text-shadow: 0 1px 3px #000; }
@@ -60,42 +60,6 @@ a.btn { font: inherit; color: var(--text); background: var(--panel); border: 1px
   padding: 6px 10px; text-decoration: none; }
 .panel a { color: var(--accent); }
 body.umgebung #minimap { border-radius: 50%; }
-
-/* Startfenster und Lobby (dorf.html) */
-body.dorf #start { width: min(460px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; text-align: left; }
-body.dorf #start h1 { text-align: center; }
-body.dorf #start .lead { color: var(--muted); margin: 0 0 10px; text-align: center; }
-body.dorf #start #loading { text-align: center; }
-body.dorf #start button { margin: 0; padding: 8px 12px; font-size: 14px; background: rgba(255,255,255,0.12); color: var(--text); border: 1px solid var(--line); }
-body.dorf #start button.main, body.dorf #start button.solo { background: var(--accent); color: #222; border: 0; font-weight: 600; }
-body.dorf #start button.solo { display: block; width: 100%; padding: 11px; font-size: 16px; margin-bottom: 10px; }
-body.dorf #start button.big { display: block; width: 100%; padding: 12px; font-size: 16px; margin-top: 10px; }
-body.dorf #start button.ghost { background: transparent; }
-body.dorf #start button:disabled { opacity: 0.55; }
-body.dorf.invited #btn-host { background: rgba(255,255,255,0.12); color: var(--text); border: 1px solid var(--line); font-weight: 400; }
-body.dorf.invited #btn-join { background: var(--accent); color: #222; border: 0; font-weight: 600; }
-body.dorf.invited #btn-start { background: rgba(255,255,255,0.12); color: var(--text); font-weight: 400; }
-#start .box { background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
-#start .box h2 { margin: 0 0 8px; font-size: 15px; }
-#start label, #start .lbl { display: block; margin: 6px 0; color: var(--muted); font-size: 13px; }
-#start input:not([type=checkbox]), #start select { display: block; width: 100%; margin-top: 2px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
-  background: rgba(255,255,255,0.08); color: var(--text); font: inherit; }
-#start select option { color: #222; }
-#start label.check { display: flex; gap: 6px; align-items: center; }
-#start .row { display: flex; gap: 6px; margin-top: 8px; }
-#start .row button { flex: 1; }
-#start .inline { display: flex; gap: 6px; margin: 6px 0; }
-#start .inline input { flex: 1; margin: 0; min-width: 0; }
-#start .colors { display: flex; gap: 8px; margin: 4px 0 8px; }
-#start .colors .sw { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
-#start .colors .sw.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,0.4); }
-#start .colors .sw:disabled { opacity: 0.25; cursor: not-allowed; }
-#lobby-players { list-style: none; margin: 0 0 6px; padding: 0; }
-#lobby-players li { padding: 4px 0; }
-#lobby-players li.wait { color: var(--muted); font-size: 13px; }
-#lobby-players .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
-#start details { margin-top: 10px; color: var(--muted); }
-#start details summary { cursor: pointer; }
 
 /* Farbball Pinnow: Spielanzeige */
 #toolbar kbd { font-size: 11px; padding: 0 4px; opacity: 0.8; }
@@ -169,20 +133,3 @@ body.touch .tbtn { display: block; }
 #btn-jump { bottom: 160px; right: 110px; }
 #btn-crouch { bottom: 330px; right: 26px; width: 52px; height: 52px; font-size: 20px; }
 
-/* Startfenster/Lobby: Ergänzungen */
-#start .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-#start .banner { background: rgba(232,64,47,0.18); border: 1px solid rgba(232,64,47,0.5); border-radius: 10px; padding: 9px 12px; margin: 6px 0; }
-#start .invite { display: flex; gap: 12px; align-items: flex-start; }
-#start .invite .inv-main { flex: 1; min-width: 0; }
-#inv-qr { width: 96px; height: 96px; flex: none; background: #fff; border-radius: 8px; overflow: hidden; }
-#inv-qr:empty { display: none; }
-#inv-qr svg { width: 100%; height: 100%; display: block; }
-#lobby-players li { display: flex; align-items: center; gap: 8px; }
-#lobby-players li.me .nm { font-weight: 700; }
-#lobby-players .nm { flex: 1; }
-#lobby-players .badge { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(255,255,255,0.12); color: var(--muted); }
-#lobby-players .badge.you { background: rgba(255,255,255,0.22); color: var(--text); }
-#lobby-players .ping { font-size: 11px; color: #6fd16a; } #lobby-players .ping.mid { color: #ffd21f; } #lobby-players .ping.bad { color: #ff5a4a; }
-#lobby-players .kick { padding: 0 7px !important; font-size: 12px !important; }
-#lobby-players .teamhead { margin-top: 6px; font-weight: 700; color: var(--c); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
-#lobby-players .teamhead button { margin-left: auto !important; padding: 1px 8px !important; font-size: 12px !important; }

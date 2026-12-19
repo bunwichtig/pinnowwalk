@@ -152,6 +152,164 @@ export function setupGame(H) {
   const send = (m) => { if (S.role === 'host') broadcast(m); else S.conn?.send(m); };
   const broadcast = (m, except) => { for (const [id, c] of S.conns) if (id !== except) c.send(m); };
 
+  // ---------- Chat ----------
+  // Wie bei BombRe: Nachrichten laufen über den Gastgeber, der Name und Farbe dazusetzt und an alle verteilt.
+  // Gespeichert wird nichts; neue Mitspieler bekommen die letzten 20 Nachrichten.
+  function hostChat(p, text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!text || !p) return;
+    const m = { t: 'chat', id: p.id, name: p.name, color: shirtOf(p), text, ts: Date.now() };
+    broadcast(m);
+    Chat.add(m);
+  }
+  function hostSys(text) {
+    const m = { t: 'chat', id: -1, sys: true, name: '', color: 'transparent', text, ts: Date.now() };
+    broadcast(m);
+    Chat.add(m);
+  }
+  const Chat = {
+    log: [], unread: 0, open: false, screen: '',
+    popups: store.get('pinnow-chat-popup') !== 'aus',
+    mobile: () => matchMedia('(max-width: 860px)').matches,
+    visible() {
+      if ($('chat').classList.contains('hidden')) return false;
+      if (Chat.mobile()) return Chat.open;
+      return Chat.screen === 'lobby' ? !$('start').classList.contains('hidden') : $('start').classList.contains('hidden');
+    },
+    line(m) {
+      if (m.sys) return `<li class="sys">${esc(m.text)}</li>`;
+      return `<li class="${m.id === S.id ? 'mine' : ''}"><span class="dot" style="background:${esc(m.color || '#888')}"></span><b>${esc(m.name)}</b> ${esc(m.text)}</li>`;
+    },
+    render() {
+      const el = $('chat-log');
+      el.innerHTML = Chat.log.length ? Chat.log.map(Chat.line).join('') : '<li class="muted">Noch keine Nachrichten. Sag Hallo!</li>';
+      el.scrollTop = el.scrollHeight;
+    },
+    reset(list) { Chat.log = Array.isArray(list) ? list.slice(-50) : []; Chat.unread = 0; Chat.badge(); Chat.render(); },
+    add(m) {
+      if (!m || !m.text) return;
+      Chat.log.push(m); if (Chat.log.length > 50) Chat.log.shift();
+      Chat.render();
+      if (m.id === S.id) return;
+      if (!m.sys) H.chatSound?.();
+      if (!Chat.visible() && !m.sys) { Chat.unread++; Chat.badge(); }
+      if (Chat.popups && !m.sys && (S.phase === 'play' || !Chat.visible())) Chat.toast(m);
+    },
+    toast(m) {
+      const box = $('chat-toasts'), t = document.createElement('div');
+      t.className = 'chat-toast';
+      t.innerHTML = `<span class="dot" style="background:${esc(m.color || '#888')}"></span><b>${esc(m.name)}</b> ${esc(m.text)}`;
+      box.appendChild(t);
+      while (box.children.length > 3) box.firstChild.remove();
+      setTimeout(() => t.classList.add('out'), 4000);
+      setTimeout(() => t.remove(), 4600);
+    },
+    badge() { const b = $('chat-badge'); b.textContent = Chat.unread > 9 ? '9+' : Chat.unread; b.classList.toggle('hidden', !Chat.unread); },
+    setOpen(v) {
+      Chat.open = v; document.body.classList.toggle('chat-open', v);
+      if (v) { Chat.unread = 0; Chat.badge(); Chat.render(); }
+    },
+    place(screen) {
+      const on = screen === 'lobby' || screen === 'game';
+      const wasOn = Chat.screen === 'lobby' || Chat.screen === 'game';
+      Chat.screen = screen;
+      if (on && !wasOn && Chat.mobile() && screen === 'lobby') Chat.setOpen(true);
+      $('chat').classList.toggle('hidden', !on);
+      $('chat-toggle').classList.toggle('hidden', !on);
+      if (!on) { Chat.setOpen(false); return; }
+      $('chat-slot-' + screen).appendChild($('chat'));
+      if (Chat.visible()) { Chat.unread = 0; Chat.badge(); }
+      Chat.render();
+    },
+    send(text) {
+      text = String(text || '').trim();
+      if (!text) return;
+      if (S.role === 'host') hostChat(byId(0), text);
+      else if (S.conn) S.conn.send({ t: 'chat', text: text.slice(0, 200) });
+    },
+  };
+  $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); const i = $('chat-in'); Chat.send(i.value); i.value = ''; H.chatSent?.(); });
+  $('chat-toggle').addEventListener('click', () => { Chat.setOpen(!Chat.open); if (Chat.open && !Chat.mobile()) $('chat-in').focus(); });
+  $('chat-close').addEventListener('click', () => Chat.setOpen(false));
+  $('chat-popup').checked = Chat.popups;
+  $('chat-popup').addEventListener('change', (e) => { Chat.popups = e.target.checked; store.set('pinnow-chat-popup', Chat.popups ? 'an' : 'aus'); });
+  // Handy: Chat am Griff nach unten ziehen, um ihn zu schließen
+  (() => {
+    const box = $('chat'); let y0 = null, dy = 0;
+    const start = (e) => {
+      if (!Chat.mobile() || !Chat.open || e.target.closest('input, button, label')) return;
+      y0 = e.clientY; dy = 0; box.style.transition = 'none';
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* egal */ }
+    };
+    const move = (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); box.style.transform = `translateY(${dy}px)`; };
+    const end = () => {
+      if (y0 === null) return;
+      y0 = null; box.style.transition = 'transform .18s';
+      if (dy > Math.min(90, box.offsetHeight / 3)) {
+        box.style.transform = `translateY(${box.offsetHeight + 20}px)`;
+        setTimeout(() => { Chat.setOpen(false); box.style.transform = ''; box.style.transition = ''; }, 180);
+      } else box.style.transform = '';
+    };
+    for (const el of [box.querySelector('.chat-grip'), box.querySelector('.chat-head')]) {
+      el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    }
+  })();
+  Chat.render();
+
+  // ---------- Rangliste ----------
+  // Wie bei BombRe: Jede Runde mit Sieger wird als Eintrag gespeichert (localStorage). Beim Beitreten tauschen
+  // Gastgeber und Mitspieler ihre Listen aus und führen sie zusammen; so haben alle denselben Stand.
+  const RANK_KEY = 'pinnow-farbball-matches';
+  const Rank = {
+    cache: null,
+    load() {
+      if (Rank.cache) return Rank.cache;
+      try { const d = JSON.parse(localStorage.getItem(RANK_KEY) || '[]'); Rank.cache = Array.isArray(d) ? d.map(Rank.clean).filter(Boolean) : []; } catch { Rank.cache = []; }
+      return Rank.cache;
+    },
+    save(all) {
+      Rank.cache = all;
+      let keep = all;
+      for (let i = 0; i < 30 && keep.length; i++) { try { localStorage.setItem(RANK_KEY, JSON.stringify(keep)); return; } catch { keep = keep.slice(Math.ceil(keep.length * 0.1)); } }
+    },
+    clean(m) {
+      if (!m || typeof m.id !== 'string' || !Array.isArray(m.players) || m.players.length < 2 || m.players.length > MAX) return null;
+      const players = m.players.map((p) => ({ name: String(p?.name || '').slice(0, 16), score: p?.score ? 1 : 0, hits: Math.max(0, Math.min(999, p?.hits | 0)) }));
+      if (players.some((p) => !p.name)) return null;
+      return { id: m.id.slice(0, 40), date: +m.date || 0, mode: m.mode === 'team' ? 'team' : 'ffa', players };
+    },
+    packed() { return Rank.load(); },
+    merge(list) {
+      if (!Array.isArray(list)) return false;
+      const all = Rank.load().slice(), ids = new Set(all.map((m) => m.id));
+      let added = false;
+      for (const raw of list) { const m = Rank.clean(raw); if (m && !ids.has(m.id)) { all.push(m); ids.add(m.id); added = true; } }
+      if (added) { all.sort((a, b) => a.date - b.date); Rank.save(all); Rank.render(); }
+      return added;
+    },
+    rows() {
+      const by = new Map();
+      for (const m of Rank.load()) for (const p of m.players) {
+        const key = p.name.trim().toLowerCase();
+        const r = by.get(key) || { name: p.name, wins: 0, hits: 0, games: 0, last: 0 };
+        r.wins += p.score; r.hits += p.hits; r.games++;
+        if (m.date >= r.last) { r.last = m.date; r.name = p.name; }
+        by.set(key, r);
+      }
+      return [...by.values()].sort((a, b) => b.wins - a.wins || b.hits - a.hits || b.last - a.last);
+    },
+    render() {
+      const rows = Rank.rows();
+      const html = rows.length
+        ? '<table><thead><tr><th>#</th><th>Name</th><th title="Gewonnene Runden">Siege</th><th title="Treffer insgesamt">Treffer</th><th title="Gespielte Runden">Runden</th></tr></thead><tbody>'
+          + rows.slice(0, 20).map((r, i) => `<tr><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.hits}</td><td>${r.games}</td></tr>`).join('') + '</tbody></table>'
+        : '<p class="muted">Noch keine Siege. Nach der ersten gewonnenen Runde steht hier, wer vorne liegt.</p>';
+      document.querySelectorAll('.ranking').forEach((el) => { el.innerHTML = html; });
+    },
+  };
+  Rank.render();
+
   // ---------- Startbildschirm ----------
   $('in-name').value = S.name;
   $('in-room').value = store.get('pinnow-raum') || ROOMS[rndInt(ROOMS.length)];
@@ -189,16 +347,19 @@ export function setupGame(H) {
   })();
 
   // ---------- Lobby ----------
+  const modeInputs = () => [...document.querySelectorAll('input[name=mode]')];
+  const modeVal = () => modeInputs().find((i) => i.checked)?.value || 'ffa';
+  const MODE_NOTE = { ffa: 'Jeder für sich: Wer am Ende die meisten Treffer hat, gewinnt die Runde.', team: 'Rot gegen Blau: Die Treffer des Teams zählen zusammen, kein Eigenbeschuss.' };
   const taken = (except) => new Set(S.roster.filter((p) => p.id !== except).map((p) => p.color));
   function renderLobby() {
     const host = S.role === 'host', team = S.settings.mode === 'team', me = meP();
     $('lobby-room').textContent = '„' + S.roomName + '“';
     const row = (p) => `<li${p.id === S.id ? ' class="me"' : ''}><span class="dot" style="background:${shirtOf(p)}"></span><span class="nm">${esc(p.name)}</span>`
-      + `${p.id === 0 ? '<span class="badge">Gastgeber</span>' : ''}${p.id === S.id ? '<span class="badge you">du</span>' : ''}`
+      + `${p.afk ? '<span class="afk-tag">💤 AFK</span>' : ''}${p.id === 0 ? '<span class="badge">Gastgeber</span>' : ''}${p.id === S.id ? '<span class="badge you">du</span>' : ''}`
       + `${p.id !== 0 && p.ping ? `<span class="ping ${p.ping > 200 ? 'bad' : p.ping > 100 ? 'mid' : ''}">${p.ping} ms</span>` : ''}`
-      + `${host && p.id !== 0 ? `<button class="kick" data-id="${p.id}" title="Aus dem Raum werfen">✕</button>` : ''}</li>`;
+      + `${host && p.id !== 0 ? `<button class="kick secondary" data-id="${p.id}" title="Aus dem Raum werfen">✕</button>` : ''}</li>`;
     if (team) {
-      $('lobby-players').innerHTML = TEAMS.map((t, ti) => `<li class="teamhead" style="--c:${t.hex}">Team ${t.name}${me && me.team !== ti && S.phase !== 'play' ? `<button class="join-team" data-t="${ti}">wechseln</button>` : ''}</li>`
+      $('lobby-players').innerHTML = TEAMS.map((t, ti) => `<li class="teamhead" style="--c:${t.hex}"><span>Team ${t.name}</span>${me && me.team !== ti && S.phase !== 'play' ? `<button class="join-team secondary" data-t="${ti}">wechseln</button>` : ''}</li>`
         + S.roster.filter((p) => p.team === ti).map(row).join('')).join('');
     } else $('lobby-players').innerHTML = S.roster.map(row).join('');
     if (S.roster.length < 2) $('lobby-players').innerHTML += '<li class="wait">Warte auf Mitspieler … Schick den Einladungslink.</li>';
@@ -206,15 +367,21 @@ export function setupGame(H) {
     $('lobby-players').querySelectorAll('.join-team').forEach((b) => { b.onclick = () => profile({ team: +b.dataset.t }); });
     if (me) swatches($('lobby-colors'), taken(S.id), (i) => profile({ color: i }));
     $('lobby-colors-wrap').classList.toggle('hidden', team);
-    for (const id of ['set-mode', 'set-time', 'set-spawn', 'set-mood']) $(id).disabled = !host || S.phase === 'play';
-    $('set-mode').value = S.settings.mode;
+    for (const id of ['set-time', 'set-spawn', 'set-mood']) $(id).disabled = !host || S.phase === 'play';
+    modeInputs().forEach((i) => { i.checked = i.value === S.settings.mode; i.disabled = !host || S.phase === 'play'; });
+    $('mode-note').textContent = MODE_NOTE[S.settings.mode];
+    $('lobby-afk').classList.toggle('on', !!me?.afk);
+    $('lobby-afk').setAttribute('aria-pressed', me?.afk ? 'true' : 'false');
+    $('lobby-afk').textContent = me?.afk ? '💤 AFK – du setzt aus (antippen zum Mitspielen)' : '💤 AFK (aussetzen)';
     $('set-time').value = String(S.settings.minutes);
     $('set-spawn').value = S.settings.spawn;
     $('set-mood').value = S.settings.mood;
     const playing = S.phase === 'play' || S.phase === 'end';
-    $('btn-go').textContent = playing ? 'Zurück ins Spiel' : host ? (S.roster.length < 2 ? 'Allein üben' : 'Runde starten') : 'Warte auf den Gastgeber …';
+    $('btn-go').textContent = playing ? 'Zurück ins Spiel' : host ? 'Spiel starten' : 'Warte auf den Gastgeber …';
     $('btn-go').disabled = !playing && !host;
-    $('lobby-note').textContent = playing ? 'Die Runde läuft.' : host ? 'Du bist Gastgeber: Lass diesen Tab offen, solange ihr spielt.' : 'Der Gastgeber startet die Runde.';
+    $('btn-go').className = host || playing ? '' : 'secondary';
+    const active = S.roster.filter((p) => !p.afk).length;
+    $('lobby-note').textContent = playing ? 'Die Runde läuft – du kannst jederzeit wieder rein.' : host ? (active < 2 ? 'Du kannst schon starten und üben, oder auf Mitspieler warten.' : `${active} Spieler bereit. Du bist Gastgeber: Lass diesen Tab offen.`) : 'Der Gastgeber startet das Spiel.';
     $('btn-together').classList.add('on');
     $('btn-together').textContent = `👥 ${S.roster.length}`;
     updateInvite();
@@ -287,16 +454,17 @@ export function setupGame(H) {
           S.conns.set(pid, conn);
           const p = { id: pid, name: String(m.name).slice(0, 16) || 'Gast', color: freeColor(m.color | 0, pid), team: S.settings.mode === 'team' ? smallerTeam() : -1, k: 0, d: 0, hp: HP, ping: 0 };
           S.roster.push(p);
-          conn.send({ t: 'welcome', id: pid, left: S.phase === 'play' ? S.roundEnd - performance.now() : 0 });
+          conn.send({ t: 'welcome', id: pid, left: S.phase === 'play' ? S.roundEnd - performance.now() : 0, chat: Chat.log.slice(-20), rank: Rank.packed() });
           hostRoster();
-          H.feed(`${p.name} ist da`);
+          hostSys(`${p.name} ist dazugekommen`);
           return;
         }
         if (!pid) return;
         const p = byId(pid);
         if (!p) return;
         if (m.t === 'prof') {
-          if (m.name) p.name = String(m.name).slice(0, 16);
+          if (m.name && m.name !== p.name) { hostSys(`${p.name} heißt jetzt ${String(m.name).slice(0, 16)}`); p.name = String(m.name).slice(0, 16); }
+          if (m.afk != null) { p.afk = !!m.afk; if (p.afk && S.phase === 'play') { p.hp = 0; } hostSys(`${p.name} ${p.afk ? 'setzt aus' : 'spielt wieder mit'}`); }
           if (m.color != null && !taken(pid).has(m.color)) p.color = m.color | 0;
           if (m.team === 0 || m.team === 1) if (S.settings.mode === 'team' && S.phase !== 'play') p.team = m.team;
           if (m.ping != null) { p.ping = Math.round(m.ping); if (!m.name && m.color == null && m.team == null) { pingDirty = true; return; } }
@@ -306,6 +474,8 @@ export function setupGame(H) {
         else if (m.t === 'shot') { m.id = pid; onShot(m); broadcast(m, pid); }
         else if (m.t === 'hit') hostHit(pid, m.target | 0, m.zone, m.at);
         else if (m.t === 'ping') conn.send({ t: 'pong', c: m.c });
+        else if (m.t === 'chat') hostChat(p, m.text);
+        else if (m.t === 'rank') { if (Rank.merge(m.list)) broadcast({ t: 'rank', list: Rank.packed() }); }
       };
       conn.onClose = () => {
         if (!pid) return;
@@ -313,11 +483,12 @@ export function setupGame(H) {
         S.conns.delete(pid);
         S.roster = S.roster.filter((q) => q.id !== pid);
         hostRoster();
-        if (p) H.feed(`${p.name} ist gegangen`);
+        if (p) hostSys(`${p.name} ist gegangen`);
       };
     });
     S.role = 'host'; S.id = 0; S.phase = 'lobby';
-    S.settings = { mode: $('set-mode').value || 'ffa', minutes: +$('set-time').value || 5, limit: 15, spawn: $('set-spawn').value || 'zufall', mood: H.getMood() };
+    Chat.reset([]);
+    S.settings = { mode: modeVal(), minutes: +$('set-time').value || 5, limit: 15, spawn: $('set-spawn').value || 'zufall', mood: H.getMood() };
     S.roster = [{ id: 0, name: S.name, color: S.color, team: S.settings.mode === 'team' ? 0 : -1, k: 0, d: 0, hp: HP, ping: 0 }];
     S.nextId = 1;
     enterLobby();
@@ -329,7 +500,9 @@ export function setupGame(H) {
     c.send({ t: 'kicked' });
     setTimeout(() => c.close(), 200);
   }
-  $('set-mode').onchange = () => { if (S.role !== 'host') return; S.settings.mode = $('set-mode').value; balanceTeams(); hostRoster(); };
+  modeInputs().forEach((i) => { i.onchange = () => { if (S.role !== 'host') return; S.settings.mode = modeVal(); balanceTeams(); hostRoster(); }; });
+  $('mode-note').textContent = MODE_NOTE.ffa;
+  $('lobby-afk').onclick = () => { const me = meP(); if (me) profile({ afk: !me.afk }); };
   $('set-time').onchange = () => { if (S.role === 'host') { S.settings.minutes = +$('set-time').value; hostRoster(); } };
   $('set-spawn').onchange = () => { if (S.role === 'host') { S.settings.spawn = $('set-spawn').value; hostRoster(); } };
   $('set-mood').onchange = () => { if (S.role !== 'host') return; S.settings.mood = +$('set-mood').value; H.setMood(S.settings.mood); hostRoster(); };
@@ -339,7 +512,7 @@ export function setupGame(H) {
     const now = performance.now();
     if (S.phase !== 'play' || now < S.countEnd || by === target) return;
     const a = byId(by), b = byId(target);
-    if (!a || !b || a.hp <= 0 || b.hp <= 0) return;
+    if (!a || !b || a.hp <= 0 || b.hp <= 0 || a.afk || b.afk) return;
     if (S.settings.mode === 'team' && a.team === b.team) return;
     const dmg = zone === 'head' ? 2 : 1;
     b.hp = Math.max(0, b.hp - dmg);
@@ -391,7 +564,17 @@ export function setupGame(H) {
   function endRound() {
     S.phase = 'end';
     S.endAt = performance.now() + END_SHOW;
-    const m = { t: 'end', list: S.roster, settings: S.settings };
+    const r = results();
+    const players = S.roster.filter((p) => !p.afk);
+    let match = null;
+    if (players.length >= 2 && players.some((p) => p.k > 0)) {
+      const winners = r.team ? (r.scores[0] === r.scores[1] ? [] : players.filter((p) => p.team === (r.scores[0] > r.scores[1] ? 0 : 1)))
+        : (r.rows.length > 1 && r.rows[1].k === r.rows[0].k ? [] : [r.rows[0]]);
+      match = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: Date.now(), mode: S.settings.mode,
+        players: players.map((p) => ({ name: p.name, score: winners.some((w) => w.id === p.id) ? 1 : 0, hits: p.k })) };
+      Rank.merge([match]);
+    }
+    const m = { t: 'end', list: S.roster, settings: S.settings, match };
     broadcast(m);
     showEnd(m);
     hostRoster();
@@ -408,12 +591,13 @@ export function setupGame(H) {
       const timer = setTimeout(() => reject(new Error('Keine Antwort vom Gastgeber.')), 10000);
       conn.onData = (m) => {
         if (m.t === 'reject') { clearTimeout(timer); reject(new Error(m.reason)); }
-        if (m.t === 'welcome') { clearTimeout(timer); S.id = m.id; left = m.left; resolve(); }
+        if (m.t === 'welcome') { clearTimeout(timer); S.id = m.id; left = m.left; Chat.reset(m.chat); Rank.merge(m.rank); resolve(); }
       };
       conn.onClose = () => { clearTimeout(timer); reject(new Error('Verbindung getrennt.')); };
       conn.send({ t: 'join', name: S.name, color: S.color, pw });
     }).catch((e) => { conn.close(); throw e; });
     S.role = 'guest'; S.conn = conn; S.phase = 'lobby';
+    conn.send({ t: 'rank', list: Rank.packed() });
     let first = true;
     conn.onData = (m) => {
       if (m.t === 'roster') {
@@ -440,7 +624,9 @@ export function setupGame(H) {
       else if (m.t === 'killed') onKilled(m);
       else if (m.t === 'hp') onHp(m);
       else if (m.t === 'time') S.roundEnd = performance.now() + m.left - S.rtt / 2;
-      else if (m.t === 'end') showEnd(m);
+      else if (m.t === 'end') { if (m.match) Rank.merge([m.match]); showEnd(m); }
+      else if (m.t === 'chat') Chat.add(m);
+      else if (m.t === 'rank') Rank.merge(m.list);
       else if (m.t === 'pong') { S.rtt = performance.now() - m.c; conn.send({ t: 'prof', ping: S.rtt }); }
       else if (m.t === 'kicked') { leave(); show('pre'); msg('start-msg', 'Der Gastgeber hat dich aus dem Raum genommen.'); $('start').classList.remove('hidden'); }
     };
@@ -455,17 +641,22 @@ export function setupGame(H) {
   function profile(p) {
     if (p.color != null) { S.color = p.color; store.set('pinnow-farbe', COLORS[p.color].hex); }
     if (p.name) S.name = p.name;
+    if (p.afk === false && S.phase === 'play') setTimeout(() => { const me = meP(); if (me && !me.afk) H.enter(S.settings.spawn === 'zufall' ? 'zufall' : 'zufall', 0, S.settings.mode === 'team' ? me.team : -1); }, 300);
+    if (p.afk === true) H.spectate?.();
     if (S.role === 'host') {
       const me = byId(0);
       if (p.color != null && !taken(0).has(p.color)) me.color = p.color;
       if (p.name) me.name = p.name;
       if (p.team != null && S.settings.mode === 'team') me.team = p.team;
+      if (p.afk != null) { me.afk = !!p.afk; if (me.afk && S.phase === 'play') me.hp = 0; hostSys(`${me.name} ${me.afk ? 'setzt aus' : 'spielt wieder mit'}`); }
       hostRoster();
     } else S.conn?.send({ t: 'prof', ...p });
   }
   function enterLobby() {
     $('lobby-name').value = S.name;
     show('lobby');
+    document.body.classList.add('in-room');
+    Chat.place('lobby');
     renderLobby();
   }
 
@@ -488,7 +679,9 @@ export function setupGame(H) {
     syncFigures();
     const me = meP();
     const slot = Math.max(0, S.roster.filter((p) => S.settings.mode !== 'team' || p.team === me?.team).findIndex((p) => p.id === S.id));
-    H.enter(S.settings.spawn, slot, S.settings.mode === 'team' ? me?.team ?? -1 : -1);
+    if (me?.afk) H.spectate?.();
+    else H.enter(S.settings.spawn, slot, S.settings.mode === 'team' ? me?.team ?? -1 : -1);
+    Chat.place('game');
     H.onPhase('play', { count: m.count || 0 });
     renderLobby();
   }
@@ -515,6 +708,8 @@ export function setupGame(H) {
     S.host?.close(); S.conn?.close();
     S.conns.clear();
     Object.assign(S, { role: null, conn: null, host: null, roster: [], phase: 'pre' });
+    document.body.classList.remove('in-room');
+    Chat.place('');
     syncFigures();
     $('btn-together').classList.remove('on');
     $('btn-together').textContent = '👥 Zusammen';
@@ -622,7 +817,11 @@ export function setupGame(H) {
     roster: () => S.roster,
     teamScore,
     paintOf, byId,
-    view() { show(S.role ? 'lobby' : 'pre'); if (S.role) renderLobby(); },
+    view() { show(S.role ? 'lobby' : 'pre'); if (S.role) { Chat.place('lobby'); renderLobby(); } },
+    /** Menü zu: Chat wandert ins Spiel */
+    closed() { if (S.role) Chat.place('game'); },
+    chat: () => Chat,
+    get afk() { return !!meP()?.afk; },
     shot(o, v) { if (S.role && S.phase === 'play') send({ t: 'shot', o, v }); },
     /** eigener Ball traf Figur target */
     hit(target, zone, at) {
@@ -634,7 +833,7 @@ export function setupGame(H) {
       const list = [];
       for (const [id, f] of S.figures) {
         const st = f.state;
-        if (!st || !f.av.root.visible || f.hp <= 0) continue;
+        if (!st || !f.av.root.visible || f.hp <= 0 || byId(id)?.afk) continue;
         if (S.settings.mode === 'team' && byId(id)?.team === meP()?.team && S.role) {
           list.push({ id, friend: true, hit: (p) => zoneAt(st, p) });
           continue;
@@ -652,7 +851,7 @@ export function setupGame(H) {
         const mood = H.getMood();
         if (mood !== S.mood) { S.mood = mood; send({ t: 'mood', mood }); if (S.role === 'host') S.settings.mood = mood; }
         S.sendT += dt;
-        if (S.sendT > 1 / SEND_HZ) {
+        if (S.sendT > 1 / SEND_HZ && !meP()?.afk) {
           S.sendT = 0;
           const p = H.me();
           const m = { t: 'pos', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +p.yaw.toFixed(3), c: +p.c.toFixed(2), cl: p.cl ? 1 : 0, fly: p.fly };

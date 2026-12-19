@@ -105,7 +105,6 @@ async function load() {
   const ys = M.ground.verts.map((v) => v[1]).sort((a, b) => a - b);
   groundLevel = ys[Math.floor(ys.length / 2)];
   $('title').textContent = 'Farbball Pinnow';
-  $('site-sub').textContent = M.subtitle;
   if (M.attributionOsm) $('attribution').insertAdjacentText('beforeend', ' · ' + M.attributionOsm);
   $('loading').textContent = 'Baue das Dorf …';
   await new Promise((r) => setTimeout(r, 20));
@@ -118,7 +117,7 @@ async function load() {
   applyMood();
   $('loading').textContent = '';
   $('btn-start').disabled = false;
-  overview();
+  goHome();          // Fliegen ist zu Beginn aus: man steht auf der Terrasse
 }
 
 // ---------- Gelände ----------
@@ -783,8 +782,18 @@ function teleport(x, z, yaw, pitch) {
 }
 
 addEventListener('keydown', (e) => {
+  if (e.target.id === 'chat-in' && e.code === 'Escape') { e.target.blur(); document.body.classList.remove('chat-typing'); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Tab') { e.preventDefault(); $('scores').classList.add('big'); }
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && game.active && $('start').classList.contains('hidden')) {
+    e.preventDefault(); keys.clear(); firing = false;
+    document.exitPointerLock?.();
+    const C = game.chat();
+    if (C.mobile()) C.setOpen(true);
+    document.body.classList.add('chat-typing');
+    $('chat-in').focus();
+    return;
+  }
   if (keys.has(e.code)) return;
   keys.add(e.code);
   if (e.code === 'KeyF') toggleFly();
@@ -800,7 +809,7 @@ addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Tab') $(
 addEventListener('blur', () => { keys.clear(); firing = false; });
 
 function toggleFly() {
-  if (game.playing) return feed('Fliegen geht nur außerhalb einer Runde');
+  if (game.playing && !game.afk) return feed('Fliegen geht nur außerhalb einer Runde – oder wenn du aussetzt (AFK)');
   player.fly = !player.fly;
   $('btn-fly').classList.toggle('on', player.fly);
   if (!player.fly) {
@@ -1014,7 +1023,7 @@ function spawnAt(kind, slot, team) {
   const sx = x + Math.cos(yaw) * side, sz = z - Math.sin(yaw) * side;
   if (walkable(sx, sz)) teleport(sx, sz, yaw, -4 * DEG); else teleport(x, z, yaw, -4 * DEG);
 }
-function enterWorld() { $('start').classList.add('hidden'); if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {}); }
+function enterWorld() { $('start').classList.add('hidden'); game.closed(); if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {}); }
 
 // ---------- Farbstock ----------
 const TANK = 8, REFILL = 0.42, RATE = 0.26;
@@ -1030,7 +1039,7 @@ const paint = makePaint({
 });
 const soloHex = () => game.myHex;
 function fire() {
-  if (!M || player.dead || player.fly || !$('start').classList.contains('hidden') || game.counting) return;
+  if (!M || player.dead || player.fly || game.afk || !$('start').classList.contains('hidden') || game.counting) return;
   const now = performance.now();
   if (now - lastShot < RATE * 1000) return;
   if (ammo < 1) { if (now - lastShot > 300) { sfx.empty(); lastShot = now - RATE * 500; } return; }
@@ -1149,6 +1158,7 @@ const game = setupGame({
       $('end-sub').textContent = r.team ? `Rot ${r.scores[0]} : ${r.scores[1]} Blau` : (r.won ? 'Glückwunsch!' : 'Nächste Runde gehört dir.');
       $('end-list').innerHTML = r.rows.map((p, i) => `<li${p.id === info.me ? ' class="me"' : ''}><span class="pl">${i + 1}.</span><span class="dot" style="background:${game.paintOf(p)}"></span><span class="nm">${esc(p.name)}</span><b>${p.k}</b><span class="d">✖ ${p.d}</span></li>`).join('');
       $('endscreen').classList.remove('hidden');
+      endShownAt = performance.now();
       player.dead = false;
       $('dead').classList.add('hidden');
       document.exitPointerLock?.();
@@ -1164,9 +1174,18 @@ const game = setupGame({
   feed: (t) => feed(esc(t), 'info'),
   hud: () => hud(),
   preview: (hex) => { paint.color = hex; },
+  spectate: () => { player.dead = false; $('dead').classList.add('hidden'); enterWorld(); feed('Du setzt aus (AFK) und schaust zu. F = fliegen.', 'info'); },
+  chatSound: () => sfx.chat(),
+  chatSent: () => {
+    document.body.classList.remove('chat-typing');
+    if (!$('start').classList.contains('hidden')) return;
+    $('chat-in').blur();
+    if (!isTouch) canvas.requestPointerLock?.()?.catch?.(() => {});
+  },
 });
+$('chat-in').addEventListener('blur', () => document.body.classList.remove('chat-typing'));
 paint.color = game.myHex;
-let deadUntil = 0, countBeeps = -1;
+let deadUntil = 0, countBeeps = -1, endShownAt = 0;
 function bigMsg(html, hex) {
   const el = $('bigmsg');
   el.innerHTML = html;
@@ -1200,14 +1219,26 @@ function hudTick() {
     $('hud-timer').textContent = `${m}:${String(s).padStart(2, '0')}`;
     $('hud-timer').classList.toggle('low', t < 30000 && !game.counting);
     if (game.counting) {
-      const c = Math.ceil(game.countLeft / 1000);
-      $('count').textContent = c;
+      const left = game.countLeft, c = Math.ceil(left / 1000);
       $('count').classList.remove('hidden');
-      if (c !== countBeeps) { countBeeps = c; sfx.beep(false); }
+      $('cd-fg').style.strokeDashoffset = String(276.5 * (1 - (left % 1000) / 1000));
+      if (c !== countBeeps) {
+        countBeeps = c; sfx.beep(false);
+        const b = $('cd-num'); b.textContent = c; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+      }
     } else if (!$('count').classList.contains('hidden')) {
-      $('count').textContent = 'Los!';
-      if (countBeeps !== 0) { countBeeps = 0; sfx.beep(true); setTimeout(() => $('count').classList.add('hidden'), 700); }
+      if (countBeeps !== 0) {
+        countBeeps = 0; sfx.beep(true);
+        const b = $('cd-num'); b.textContent = 'Los!'; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+        $('cd-fg').style.strokeDashoffset = '0';
+        setTimeout(() => $('count').classList.add('hidden'), 800);
+      }
     }
+  }
+  if (!$('endscreen').classList.contains('hidden')) {
+    const left = Math.max(0, endShownAt + 9000 - performance.now());
+    $('end-left').textContent = Math.ceil(left / 1000);
+    $('end-bar').style.width = `${(left / 9000) * 100}%`;
   }
   if (player.dead) {
     const left = Math.max(0, deadUntil - performance.now());

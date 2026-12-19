@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Farbball Pinnow</title>
-<link rel="stylesheet" href="css/style.css?v=14">
+<link rel="stylesheet" href="css/style.css?v=15">
+<link rel="stylesheet" href="css/menu.css?v=1">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -46,95 +47,174 @@
 <div id="cross" class="hidden"><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
 <div id="dmgdir"></div>
 <div id="bigmsg"></div>
-<div id="count" class="hidden"></div>
+<div id="count" class="hidden"><div class="cd"><svg viewBox="0 0 100 100"><circle class="cd-bg" cx="50" cy="50" r="44"/><circle class="cd-fg" id="cd-fg" cx="50" cy="50" r="44"/></svg><b id="cd-num">3</b></div><div class="cd-msg">Gleich geht’s los!</div></div>
 <div id="dead" class="hidden"><div class="t">Raus!</div><div id="dead-by"></div><div id="dead-left" class="small"></div></div>
 <div id="endscreen" class="hidden">
-  <div class="card">
-    <div class="small up">Runde vorbei</div>
-    <h2 id="end-title"></h2>
-    <div id="end-sub"></div>
+  <div class="brk-card">
+    <div class="brk-status">Runde vorbei</div>
+    <div class="brk-msg" id="end-title"></div>
+    <div id="end-sub" class="brk-status"></div>
     <ol id="end-list"></ol>
-    <p class="small">Gleich geht es zurück in die Lobby.</p>
-    <button id="end-close">Schließen</button>
+    <div class="brk-status">Zurück zur Lobby in <b id="end-left">9</b> s</div>
+    <div class="brk-bar"><i id="end-bar"></i></div>
+    <div class="brk-btns"><button id="end-close" class="secondary">Schließen</button></div>
   </div>
 </div>
 <button id="btn-fire" class="tbtn" title="Werfen">🎨</button>
 <button id="btn-jump" class="tbtn" title="Springen / Klettern">⤒</button>
 <button id="btn-crouch" class="tbtn" title="Ducken">⤓</button>
 
-<div id="start" class="panel">
-  <h1 id="site-title">Farbball Pinnow</h1>
-  <p class="lead">Durchs echte Dorf (<span id="site-sub"></span>) laufen, klettern, in Deckung gehen und mit Farbe werfen.</p>
-  <div id="loading">Lade Daten …</div>
+<!-- Menü wie bei BombRe: Startseite, Rangliste, Technik, Lobby -->
+<div id="start" class="menu">
+<main id="app">
+  <header>
+    <h1>Farb<span class="re">ball</span></h1>
+    <p class="sub">Farbe werfen, klettern, in Deckung gehen – im echten Dorf Pinnow. Für 2 bis 8 Spieler.</p>
+    <p id="loading" class="msg"></p>
+  </header>
 
   <!-- Startbildschirm -->
   <div id="view-pre">
-    <div id="invite-banner" class="banner hidden">🎨 Du bist in den Raum <b id="invite-room"></b> eingeladen.</div>
-    <div class="box">
-      <label>Dein Name <input id="in-name" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
-      <div class="lbl">Deine Farbe</div>
-      <div id="in-colors" class="colors"></div>
-      <div class="two">
-        <label>Raumname <input id="in-room" maxlength="30" autocomplete="off" spellcheck="false"></label>
-        <label>Passwort <input id="in-pass" maxlength="40" autocomplete="off" spellcheck="false"></label>
-      </div>
-      <button id="btn-random" type="button" class="ghost">🎲 Zufällig</button>
-      <div class="row">
-        <button id="btn-host" class="main">Raum erstellen</button>
-        <button id="btn-join">Beitreten</button>
-      </div>
-      <p id="start-msg" class="small" role="status">Einer erstellt den Raum und ist Gastgeber, die anderen kommen über den Einladungslink dazu.</p>
+  <section id="screen-start" class="panel">
+    <div id="invite-banner" class="banner hidden">🎨 Du bist in den Raum <b id="invite-room"></b> eingeladen. Such dir Namen und Farbe aus und tritt bei.</div>
+    <label>Dein Name <input id="in-name" maxlength="16" autocomplete="nickname" placeholder="z. B. Dave"></label>
+    <div class="lbl">Deine Farbe</div>
+    <div id="in-colors" class="colors"></div>
+    <label>Raumname <input id="in-room" maxlength="30" autocomplete="off" placeholder="z. B. dorfrunde"></label>
+    <label>Passwort <input id="in-pass" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
+    <button id="btn-random" type="button" class="secondary dice-btn" title="Neuen Namen, Raum und Passwort würfeln">🎲 Zufällig</button>
+    <div class="row">
+      <button id="btn-host">Raum erstellen</button>
+      <button id="btn-join" class="secondary">Raum beitreten</button>
     </div>
-    <button id="btn-start" class="solo" disabled>Allein herumlaufen und üben</button>
+    <p id="start-msg" class="msg" role="status"></p>
+    <button id="btn-start" type="button" class="secondary solo-btn" disabled>🚶 Allein herumlaufen und üben</button>
+    <details>
+      <summary>So funktioniert es</summary>
+      <p>Einer erstellt einen Raum mit Name und Passwort. Die anderen geben denselben Raumnamen und dasselbe Passwort ein oder öffnen einfach den Einladungslink und treten bei. Der Browser des Erstellers ist der Gastgeber und muss offen bleiben.</p>
+      <p><b>Steuerung am PC:</b> Klicken, dann mit der Maus umsehen. W A S D gehen, Shift rennen, C oder Strg ducken, Leertaste springen – an einer Hauswand halten = hochklettern und über die Dächer laufen. Klick (halten) wirft Farbbälle, Enter öffnet den Chat, Tab zeigt die Trefferliste groß, M schaltet den Ton, Esc gibt die Maus frei.</p>
+      <p><b>Handy:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen, 🎨 werfen, ⤒ springen/klettern, ⤓ ducken.</p>
+      <p><b>Regeln:</b> Jeder hat 3 Lebenspunkte, ein Kopftreffer zählt doppelt. Nach 4 Sekunden ohne Treffer kommt Leben zurück. Wer keine Punkte mehr hat, ist 3 Sekunden raus und startet an einem freien Ort neu. Die Bälle fliegen im Bogen, Hecken und Baumkronen schlucken sie. Der Farbtank (8 Bälle) füllt sich, wenn man kurz nicht wirft.</p>
+      <p><b>Modi:</b> Jeder gegen jeden oder Team Rot gegen Blau. Eine Runde läuft 3, 5 oder 10 Minuten; wer zuerst 15 Treffer hat, gewinnt vorzeitig. Jeder Rundensieg zählt in der Rangliste.</p>
+    </details>
+  </section>
+  <section id="rank-start" class="panel rank-panel">
+    <h2>🏆 Rangliste</h2>
+    <div class="ranking"></div>
+    <p class="note">Gespeichert in diesem Browser. Beim Beitreten gleichen alle Mitspieler ihre Ranglisten ab.</p>
+  </section>
+
+  <section id="tech-start" class="panel tech-panel">
+    <details>
+      <summary>🛠️ Wie funktioniert das technisch?</summary>
+      <div class="tech">
+        <p><b>Kurz gesagt:</b> Es gibt keinen Spiele-Server. Die Seite ist eine Handvoll statischer Dateien (HTML, CSS, JavaScript und die Messdaten des Dorfs), die GitHub Pages kostenlos ausliefert. Gespielt wird direkt zwischen euren Browsern.</p>
+        <h3>1. Das Dorf</h3>
+        <p>Gelände, Häuser und Bäume stammen aus amtlichen Messdaten (Laserscan, 3D-Gebäudemodelle LoD2) von GeoPortal.MV, Straßen aus OpenStreetMap. Gezeichnet wird mit <code>three.js</code> (WebGL): Nebel in Schwaden, Himmel, Glühen und Farbstimmung entstehen in eigenen Shadern, Gras und Laub bewegen sich im Wind. Die Geräusche erzeugt die Web Audio API live.</p>
+        <h3>2. Sich finden</h3>
+        <p>Wer einen Raum erstellt, meldet sich beim kostenlosen Vermittlungsdienst von PeerJS unter einer Kennung an, die aus dem Raumnamen gebildet wird (<code>pinnowwalk-dorf-v2-raumname</code>). Wer beitritt, fragt nach genau dieser Kennung. Der Vermittler tauscht nur kurz die Verbindungsdaten aus, Spielinhalte laufen nie über ihn.</p>
+        <h3>3. Direkt verbinden</h3>
+        <p>Danach steht eine direkte, verschlüsselte Verbindung über <b>WebRTC</b>. STUN-Server helfen durch Heimrouter, notfalls reicht ein TURN-Server die Daten weiter. Klappt es nicht, hilft meist ein anderes Netz, zum Beispiel WLAN statt Mobilfunk.</p>
+        <h3>4. Wer rechnet?</h3>
+        <p>Jeder Browser bewegt seine eigene Figur und schickt 20-mal pro Sekunde seine Lage. Die anderen zeigen sie mit 110 ms Verzögerung und blenden zwischen den Lagen über, das hält die Bewegung flüssig. Wer wirft, prüft seine Bälle gegen die Figuren, die er sieht; der <b>Gastgeber</b> entscheidet, ob ein Treffer zählt, führt Lebenspunkte, Uhr und Punkte. Deshalb muss sein Tab offen bleiben.</p>
+        <h3>5. Passwort und Einladungslink</h3>
+        <p>Das Passwort wird nie im Klartext verschickt, nur sein SHA-256-Fingerabdruck. Im Einladungslink stehen Raum und Passwort hinter dem <code>#</code>; diesen Teil schickt der Browser nie an einen Server. Nach dem Öffnen nimmt das Spiel ihn sofort aus der Adresszeile.</p>
+        <h3>6. Rangliste</h3>
+        <p>Rangliste, Name, Farbe und zuletzt benutzter Raum liegen im <code>localStorage</code> deines Browsers. Beim Beitreten tauschen die Browser ihre Ranglisten aus und führen sie zusammen.</p>
+        <h3>Zum Weiterlesen</h3>
+        <ul class="links">
+          <li><a href="https://github.com/bunwichtig/pinnowwalk" target="_blank" rel="noopener">Quelltext auf GitHub</a></li>
+          <li><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a></li>
+          <li><a href="https://peerjs.com/" target="_blank" rel="noopener">PeerJS</a> und <a href="https://developer.mozilla.org/de/docs/Web/API/WebRTC_API" target="_blank" rel="noopener">WebRTC bei MDN</a></li>
+          <li><a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV (Messdaten)</a></li>
+        </ul>
+      </div>
+    </details>
+  </section>
   </div>
 
   <!-- Lobby -->
-  <div id="view-lobby" class="hidden">
-    <div class="box">
+  <section id="view-lobby" class="lobby hidden">
+    <div class="panel lcard lcard-chat"><div id="chat-slot-lobby"></div></div>
+    <div class="panel lcard">
       <h2>Raum <span id="lobby-room"></span></h2>
       <ul id="lobby-players"></ul>
-      <form id="lobby-name-form" class="inline" autocomplete="off">
-        <input id="lobby-name" maxlength="16" spellcheck="false" aria-label="Dein Name"><button type="submit">Name ändern</button>
+      <button id="lobby-afk" type="button" class="secondary afk-btn" aria-pressed="false">💤 AFK (aussetzen)</button>
+      <form id="lobby-name-form" class="name-form" autocomplete="off">
+        <label for="lobby-name">Dein Name</label>
+        <div class="inv-row"><input id="lobby-name" maxlength="16" spellcheck="false"><button type="submit" class="secondary">Ändern</button></div>
       </form>
       <div id="lobby-colors-wrap"><div class="lbl">Deine Farbe</div><div id="lobby-colors" class="colors"></div></div>
     </div>
-    <div class="box invite">
-      <div id="inv-qr" title="Mit dem Handy scannen"></div>
-      <div class="inv-main">
-        <h2>🔗 Einladen</h2>
-        <div class="inline"><input id="inv-link" readonly aria-label="Einladungslink"><button id="btn-copy" type="button">Kopieren</button><button id="btn-share" type="button" class="hidden">Teilen</button></div>
-        <label class="check"><input type="checkbox" id="inv-pw" checked> Passwort im Link mitschicken</label>
-        <p id="inv-msg" class="small"></p>
+    <div class="panel lcard invite">
+      <h2>🔗 Einladen</h2>
+      <div class="inv-flex">
+        <div id="inv-qr" title="Mit dem Handy scannen"></div>
+        <div class="inv-main">
+          <label for="inv-link">Einladungslink zum Teilen</label>
+          <div class="inv-row">
+            <input id="inv-link" readonly>
+            <button id="btn-copy" type="button">Kopieren</button>
+            <button id="btn-share" type="button" class="secondary hidden">Teilen</button>
+          </div>
+          <label class="inv-pw"><input type="checkbox" id="inv-pw" checked> Passwort im Link mitschicken</label>
+        </div>
       </div>
+      <p id="inv-msg" class="note" role="status"></p>
     </div>
-    <div class="box" id="lobby-settings">
-      <h2>🎨 Runde</h2>
-      <div class="two">
-        <label>Modus <select id="set-mode"><option value="ffa">Jeder gegen jeden</option><option value="team">Team Rot gegen Blau</option></select></label>
-        <label>Dauer <select id="set-time"><option value="3">3 Minuten</option><option value="5">5 Minuten</option><option value="10">10 Minuten</option></select></label>
-        <label>Start <select id="set-spawn"><option value="zufall">Zufällig verteilt</option><option value="terrasse">Alle an der Terrasse</option><option value="strasse">Alle an der Dorfstraße</option><option value="haltestelle">Alle an der Bushaltestelle</option></select></label>
-        <label>Stimmung <select id="set-mood"><option value="0">Sommertag</option><option value="1">Goldener Abend</option><option value="2">Morgennebel</option></select></label>
-      </div>
-      <p class="small">3 Lebenspunkte, Kopftreffer zählen doppelt, nach 4 s ohne Treffer kommt Leben zurück. 15 Treffer gewinnen vorzeitig.</p>
+    <div class="panel lcard">
+      <h2>🎮 Spielmodus</h2>
+      <form id="settings" class="settings" onsubmit="return false">
+        <div class="mode-pick" role="radiogroup" aria-label="Spielmodus">
+          <label><input type="radio" name="mode" value="ffa" checked><span>Jeder gegen jeden</span></label>
+          <label><input type="radio" name="mode" value="team"><span>Team Rot gegen Blau</span></label>
+        </div>
+        <p id="mode-note" class="note"></p>
+        <label>Rundendauer
+          <select id="set-time"><option value="3">3 Minuten</option><option value="5" selected>5 Minuten</option><option value="10">10 Minuten</option></select>
+        </label>
+        <label>Start
+          <select id="set-spawn"><option value="zufall">Zufällig im Dorf verteilt</option><option value="terrasse">Alle an der Terrasse</option><option value="strasse">Alle an der Dorfstraße</option><option value="haltestelle">Alle an der Bushaltestelle</option></select>
+        </label>
+        <label>Stimmung
+          <select id="set-mood"><option value="0">Sommertag</option><option value="1">Goldener Abend</option><option value="2">Morgennebel</option></select>
+        </label>
+        <p id="settings-note" class="note">3 Lebenspunkte, Kopftreffer doppelt, 15 Treffer gewinnen vorzeitig.</p>
+      </form>
+      <p id="lobby-note" class="msg"></p>
+      <div class="row"><button id="btn-go">Spiel starten</button></div>
     </div>
-    <button id="btn-go" class="main big">Runde starten</button>
-    <p id="lobby-note" class="small"></p>
-    <div class="row"><button id="btn-leave">Raum verlassen</button></div>
-  </div>
-
-  <details id="help">
-    <summary>Steuerung</summary>
-    <p><b>Computer:</b> Klicken, dann mit der Maus umsehen. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gehen, <kbd>Shift</kbd> rennen, <kbd>C</kbd>/<kbd>Strg</kbd> ducken, <kbd>Leertaste</kbd> springen – an einer Hauswand halten = klettern, oben aufs Dach. <b>Klick</b> (halten) = Farbball werfen, <kbd>Tab</kbd> Trefferliste groß, <kbd>R</kbd> Zufallsort, <kbd>M</kbd> Ton, <kbd>L</kbd> Stimmung, <kbd>G</kbd> Grafik, <kbd>Esc</kbd> Maus frei (dann 👥 für die Lobby). Außerhalb einer Runde: <kbd>F</kbd> fliegen, <kbd>U</kbd> Übersicht.</p>
-    <p><b>Handy/Tablet:</b> links ziehen = gehen (ganz durchziehen = rennen), rechts ziehen = umsehen, 🎨 werfen, ⤒ springen/klettern, ⤓ ducken.</p>
-    <p><b>Spiel:</b> Bälle fliegen im Bogen – höher zielen, wenn es weit ist. Hecken und Bäume schlucken Bälle: Deckung! Der Farbtank füllt sich, wenn man kurz nicht wirft.</p>
-    <p><b>Zusammen:</b> Die Browser verbinden sich direkt (WebRTC über PeerJS), ohne eigenen Server. Der Browser des Gastgebers muss offen bleiben.</p>
-  </details>
-  <p class="small"><a href="./">← Zur Auswahl</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
+    <div class="panel lcard">
+      <h2 class="rank-title">🏆 Rangliste</h2>
+      <div class="ranking"></div>
+    </div>
+    <div class="row center leave-row"><button id="btn-leave" class="secondary">Verlassen</button></div>
+  </section>
+  <p class="ver">Farbball Pinnow · Version 2.1 · <a href="./">Pinnow Walk</a> · <a href="diorama.html?ort=dorf2">altes Diorama</a></p>
+</main>
 </div>
+
+<!-- Chat: wird in die Lobby oder ins Spiel gehängt -->
+<div id="chat-slot-game" class="chat-game"></div>
+<div id="chat" class="chat hidden">
+  <div class="chat-grip" aria-hidden="true"></div>
+  <div class="chat-head">
+    <b>💬 Chat</b>
+    <label class="chat-pop" title="Neue Nachrichten kurz oben einblenden"><input type="checkbox" id="chat-popup" checked> Popups</label>
+    <button id="chat-close" type="button" class="secondary chat-x" aria-label="Chat schließen">✕</button>
+  </div>
+  <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+  <form id="chat-form" class="chat-form" autocomplete="off">
+    <input id="chat-in" maxlength="200" placeholder="Nachricht … (Enter)" enterkeyhint="send">
+    <button type="submit">Senden</button>
+  </form>
+</div>
+<button id="chat-toggle" type="button" class="chat-toggle hidden" aria-label="Chat öffnen">💬<span id="chat-badge" class="chat-badge hidden">0</span></button>
+<div id="chat-toasts" class="chat-toasts" aria-hidden="true"></div>
 
 <div id="joystick"><div id="stick"></div></div>
 <div id="attribution">Daten: © GeoBasis-DE/M-V 2026, <a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV</a> · 3D: three.js</div>
 
-<script type="module" src="js/dorf.js?v=5"></script>
+<script type="module" src="js/dorf.js?v=6"></script>
 </body>
 </html>

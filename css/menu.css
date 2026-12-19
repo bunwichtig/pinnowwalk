@@ -1,0 +1,191 @@
+/* Menü, Lobby und Chat wie bei BombRe (Farben, Karten, Knöpfe), über der 3D-Szene. */
+.menu, #chat, #chat-toggle, #chat-toasts, #endscreen, #count {
+  --bg: #14161f; --panel: #1f2230; --text: #eef0f6; --muted: #9aa0b4; --accent: #ff8a3d; --accent2: #3dc6ff; --border: #33374a;
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.menu { position: fixed; inset: 0; z-index: 20; overflow-y: auto; color: var(--text);
+  background: rgba(20, 22, 31, 0.86); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.menu.hidden, .hidden { display: none !important; }
+.menu * { box-sizing: border-box; }
+.menu #app { max-width: 760px; margin: 0 auto; padding: 16px; }
+.menu header { text-align: center; margin-bottom: 16px; position: relative; }
+.menu h1 { margin: 0; font-size: 1.8rem; font-weight: 650; letter-spacing: .02em; color: var(--accent); }
+.menu h1 .re { color: var(--accent2); }
+.menu h2 { margin-top: 0; font-size: 1.1rem; font-weight: 600; }
+.menu .sub { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+.menu .panel { position: relative; left: auto; top: auto; right: auto; bottom: auto; transform: none; width: auto; z-index: auto; box-shadow: none; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; max-width: 440px; margin: 0 auto; }
+.menu label, .menu .lbl { display: block; margin-bottom: 10px; color: var(--muted); font-size: .84rem; }
+.menu .lbl { margin-bottom: 4px; }
+.menu input:not([type=checkbox]):not([type=radio]), .menu select {
+  display: block; width: 100%; margin-top: 4px; padding: 7px 10px; font-size: .92rem;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; font-family: inherit; }
+.menu input:focus, .menu select:focus { outline: 2px solid var(--accent2); border-color: transparent; }
+.menu .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.menu .row.center { justify-content: center; margin-top: 12px; }
+.menu button, #chat button, #endscreen button {
+  flex: 1; min-width: 100px; padding: 8px 14px; font-size: .92rem; font-weight: 500; font-family: inherit;
+  border: 0; border-radius: 7px; cursor: pointer; background: var(--accent); color: #1b1006; }
+.menu button.secondary, #chat button.secondary, #endscreen button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.menu button:disabled { opacity: .5; cursor: default; }
+.menu .dice-btn { display: block; flex: none; margin: -4px 0 4px auto; padding: 6px 12px; font-size: .85rem; }
+.menu .solo-btn { display: block; width: 100%; margin-top: 12px; }
+.menu .msg { min-height: 1.4em; color: var(--accent2); margin: 12px 0 0; font-size: .88rem; }
+.menu details { margin-top: 16px; color: var(--muted); font-size: .86rem; }
+.menu summary { cursor: pointer; color: var(--text); font-weight: 500; }
+.menu .note, .menu .muted { color: var(--muted); font-size: .9rem; }
+.menu .note { margin: 10px 0 0; }
+.menu a { color: var(--accent); }
+.menu .banner { background: rgba(61, 198, 255, .12); border: 1px solid var(--accent2); border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; font-size: .9rem; }
+.menu .colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.menu .colors .sw { flex: none; min-width: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+.menu .colors .sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent2); }
+.menu .colors .sw:disabled { opacity: .2; cursor: not-allowed; }
+.menu .ver { text-align: center; color: var(--muted); font-size: .72rem; opacity: .7; margin: 18px 0 0; }
+
+/* Rangliste */
+.menu .rank-panel { margin-top: 16px; }
+.menu .rank-panel h2 { font-size: 1rem; }
+.menu .ranking { font-size: .88rem; }
+.menu .ranking table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.menu .ranking th, .menu .ranking td { padding: 7px 6px; text-align: right; border-bottom: 1px solid var(--border); }
+.menu .ranking th:nth-child(2), .menu .ranking td:nth-child(2) { text-align: left; width: 100%; }
+.menu .ranking th:first-child, .menu .ranking td:first-child { text-align: center; }
+.menu .ranking th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+.menu .ranking tbody tr:first-child td { color: var(--accent); font-weight: 700; }
+
+/* Technik */
+.menu .tech-panel { margin-top: 12px; }
+.menu .tech-panel details { margin-top: 0; }
+.menu .tech-panel details[open] summary { margin-bottom: 12px; }
+.menu .tech h3 { margin: 18px 0 6px; font-size: 1rem; color: var(--accent2); }
+.menu .tech p { margin: 0 0 10px; line-height: 1.55; }
+.menu .tech code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; font-size: .88em; overflow-wrap: anywhere; }
+.menu .tech .links { margin: 6px 0 0; padding-left: 20px; line-height: 1.7; }
+
+/* Lobby: jedes Thema eine Karte */
+.menu .lobby { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.menu .lobby .lcard { width: 100%; max-width: none; margin: 0; padding: 14px 16px; }
+.menu .lobby .lcard > h2:first-child { margin: 0 0 10px; font-size: 1.15rem; }
+.menu .lobby label { font-size: .82rem; margin-bottom: 9px; }
+.menu .lobby .note { font-size: .8rem; }
+.menu .leave-row { margin-top: 2px; }
+.menu #lobby-players { list-style: none; padding: 0; margin: 0 0 8px; }
+.menu #lobby-players li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: .92rem; }
+.menu #lobby-players li.me .nm { font-weight: 600; }
+.menu #lobby-players .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu #lobby-players .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.menu #lobby-players .badge { font-size: .72rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); }
+.menu #lobby-players .ping { font-size: .75rem; color: #6ee7a0; font-variant-numeric: tabular-nums; }
+.menu #lobby-players .ping.mid { color: #ffd166; } .menu #lobby-players .ping.bad { color: #ff8a8a; }
+.menu #lobby-players .afk-tag { color: #b9a8ff; font-size: .8rem; }
+.menu #lobby-players .kick, .menu #lobby-players .join-team { flex: none; min-width: 0; padding: 2px 8px; font-size: .8rem; }
+.menu #lobby-players .teamhead { color: var(--c); font-weight: 600; border-bottom-color: var(--c); padding-top: 10px; }
+.menu #lobby-players .teamhead span { flex: 1; }
+.menu #lobby-players li.wait { color: var(--muted); font-size: .85rem; }
+.menu .afk-btn { display: block; width: 100%; margin: 4px 0 12px; }
+.menu .afk-btn.on { background: #3a2f5c; border-color: #8f7cff; color: #e6e0ff; }
+.menu .name-form { margin-top: 4px; }
+.menu .name-form label { margin-bottom: 4px; }
+.menu .inv-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.menu .inv-row input { flex: 1 1 160px; min-width: 0; margin-top: 0 !important; font-size: .8rem !important; }
+.menu .inv-row button { flex: 0 0 auto; min-width: 0; padding: 7px 12px; font-size: .88rem; }
+.menu .inv-pw { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; cursor: pointer; }
+.menu .inv-pw input { width: auto; margin: 0; accent-color: var(--accent); }
+.menu .inv-flex { display: flex; gap: 12px; align-items: flex-start; }
+.menu .inv-main { flex: 1; min-width: 0; }
+.menu #inv-qr { flex: none; width: 92px; height: 92px; background: #fff; border-radius: 8px; overflow: hidden; }
+.menu #inv-qr:empty { display: none; }
+.menu #inv-qr svg { display: block; width: 100%; height: 100%; }
+.menu .settings { margin: 4px 0 0; }
+.menu .settings select { padding: 6px 10px; font-size: .88rem; }
+.menu .settings select:disabled { opacity: .7; }
+.menu .mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+.menu .mode-pick label { margin: 0; position: relative; }
+.menu .mode-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.menu .mode-pick span { display: block; text-align: center; padding: 8px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border); color: var(--text); font-size: .9rem; }
+.menu .mode-pick input:checked + span { background: var(--accent); color: #1b1006; border-color: var(--accent); font-weight: 500; }
+.menu .mode-pick input:disabled + span { cursor: default; }
+.menu #mode-note { margin: 4px 0 10px; }
+.menu #lobby-note { font-size: .86rem; }
+
+/* ---------- Chat ---------- */
+.chat { display: flex; flex-direction: column; gap: 8px; color: var(--text); }
+.chat-head { display: flex; align-items: center; gap: 8px; }
+.chat-head b { font-size: 1rem; margin-right: auto; }
+.chat-pop { display: flex; align-items: center; gap: 5px; margin: 0 !important; font-size: .78rem !important; cursor: pointer; color: var(--muted); }
+.chat-pop input { width: auto; margin: 0; accent-color: var(--accent2); }
+.chat-x { display: none; flex: none !important; min-width: 0 !important; padding: 3px 9px !important; font-size: .85rem !important; }
+.chat-log { list-style: none; margin: 0; padding: 6px 9px; max-height: 140px; min-height: 60px; overflow-y: auto; font-size: .85rem; line-height: 1.35;
+  background: rgba(0,0,0,.25); border: 1px solid var(--border); border-radius: 8px; }
+.chat-log li { padding: 3px 0; overflow-wrap: anywhere; }
+.chat-log li .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.chat-log li b { font-weight: 600; margin-right: 2px; }
+.chat-log li.mine b { color: var(--accent2); }
+.chat-log li.sys { color: var(--muted); font-style: italic; }
+.chat-log li.muted { color: var(--muted); }
+.chat-form { display: flex; gap: 6px; }
+.chat-form input { flex: 1; min-width: 0; margin: 0; padding: 6px 9px; font-size: .88rem; font-family: inherit;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; }
+.chat-form input:focus { outline: 2px solid var(--accent2); border-color: transparent; }
+.chat-form button { flex: none !important; min-width: 0 !important; padding: 6px 11px !important; font-size: .85rem !important; }
+.chat-toggle { display: none; }
+.chat-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #ff4d6d; color: #fff; font-size: .7rem; line-height: 18px; font-weight: 600; }
+.chat-toasts { position: fixed; top: 108px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; gap: 6px; width: min(420px, calc(100% - 24px)); pointer-events: none; }
+.chat-toast { padding: 8px 12px; border-radius: 10px; background: rgba(31,34,48,.95); border: 1px solid var(--accent2); font-size: .86rem; color: var(--text);
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); overflow-wrap: anywhere; transition: opacity .5s, transform .5s; }
+.chat-toast .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.chat-toast.out { opacity: 0; transform: translateY(-6px); }
+.chat-grip { display: none; }
+/* Chat im Spiel: unten links, halb durchsichtig, wird beim Tippen deutlich */
+.chat-game { position: fixed; left: 12px; bottom: 54px; z-index: 12; width: 320px; display: none; }
+body.ingame .chat-game, body.in-room .chat-game { display: block; }
+.chat-game .chat { padding: 10px; border-radius: 10px; background: rgba(31,34,48,.55); border: 1px solid rgba(51,55,74,.7); transition: background .2s; }
+.chat-game .chat:focus-within, body.chat-typing .chat-game .chat { background: rgba(31,34,48,.95); }
+.chat-game .chat-log { max-height: 120px; background: transparent; border: 0; padding: 0; }
+.chat-game .chat-head { display: none; }
+.chat-game .chat:not(:focus-within) .chat-form { opacity: .55; }
+#start:not(.hidden) ~ .chat-game { display: none !important; }
+/* Handy: Chat über einen Knopf */
+@media (max-width: 860px) {
+  .chat-toggle:not(.hidden) { display: grid; place-items: center; position: fixed; right: 14px; top: 64px; z-index: 25; width: 46px; height: 46px; min-width: 0; padding: 0;
+    border-radius: 50%; font-size: 1.25rem; background: var(--panel); border: 1px solid var(--accent2); box-shadow: 0 8px 22px rgba(0,0,0,.5); color: var(--text); }
+  .chat:not(.hidden) { display: none; }
+  body.chat-open #chat:not(.hidden) { display: flex; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 26; margin: 0; padding: 12px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 -8px 30px rgba(0,0,0,.55); }
+  body.chat-open .chat-log { max-height: 40vh; }
+  body.chat-open .chat-toggle { display: none; }
+  .chat-x { display: block; }
+  .chat-grip { display: block; width: 44px; height: 5px; margin: -4px auto 2px; border-radius: 3px; background: var(--muted); opacity: .6; }
+  .chat-grip, .chat-head { touch-action: none; }
+  .chat-game { display: none !important; }
+  .chat-toasts { left: 12px; right: 70px; width: auto; transform: none; top: 64px; }
+  .menu .lcard-chat { display: contents; }
+}
+
+/* Countdown wie bei BombRe */
+#count { position: fixed; inset: 0; transform: none; width: auto; height: auto; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none;
+  background: rgba(10, 12, 18, .25); color: #fff; font-weight: 700; text-shadow: 0 2px 6px #000; font-size: 1rem; }
+#count .cd { position: relative; width: 150px; aspect-ratio: 1; display: grid; place-items: center; }
+#count svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+#count circle { fill: rgba(10, 12, 18, .6); stroke-width: 7; }
+#count .cd-bg { stroke: rgba(255, 255, 255, .15); }
+#count .cd-fg { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 276.5; transition: stroke-dashoffset .1s linear; }
+#count b { position: relative; font-size: 4.2rem; animation: cd-pop .9s ease-out both; }
+#count .cd-msg { font-size: 1.5rem; }
+@keyframes cd-pop { 0% { transform: scale(1.8); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.85); opacity: .4; } }
+
+/* Rundenende wie die Pausen-Karte von BombRe */
+#endscreen { position: fixed; inset: 0; z-index: 19; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(10, 12, 18, .6); color: var(--text); }
+#endscreen .brk-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; max-width: 460px; width: 100%;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); text-align: center; }
+#endscreen .brk-msg { font-size: 1.7rem; font-weight: 800; }
+#endscreen .brk-status { color: var(--muted); font-weight: 600; }
+#endscreen .brk-status b { color: var(--text); font-variant-numeric: tabular-nums; }
+#endscreen .brk-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+#endscreen .brk-bar i { display: block; height: 100%; background: var(--accent); transition: width .2s linear; }
+#endscreen .brk-btns { display: flex; gap: 8px; justify-content: center; }
+#end-list { list-style: none; padding: 0; margin: 4px 0; text-align: left; }
+#end-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+#end-list li.me { background: rgba(255,255,255,.06); }
+#end-list .nm { flex: 1; } #end-list .pl { width: 26px; color: var(--muted); } #end-list .d { color: var(--muted); font-size: .8rem; width: 40px; text-align: right; }
+#end-list .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }

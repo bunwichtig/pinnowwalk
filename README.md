@@ -29,9 +29,12 @@
   - **Bewegung**: `C`/`Strg` ducken (kleiner, langsamer), Leertaste an einer Hauswand halten = klettern, oben aufs Dach und
     über die Dächer laufen, Wartehäuschen und Terrasse begehbar.
   - **Ton** (`js/audio.js`): alle Geräusche live erzeugt, räumlich (`M` = Ton aus).
-  - **Lobby** wie BombRe: Name, Farbe, Raum, Passwort (🎲), Einladungslink mit QR-Code, Passwort optional im Link, Ping je
-    Mitspieler, Teams wechseln, Gastgeber kann Leute entfernen, Beitreten auch mitten in einer Runde. WebRTC über PeerJS,
-    kein eigener Server; der Gastgeber-Tab muss offen bleiben. Testen in zwei Tabs ohne Netz: `dorf.html?local`.
+  - **Start, Lobby und Chat wie BombRe** (`css/menu.css`): Startseite mit Name, Farbe, Raum, Passwort (🎲), „So funktioniert es“,
+    Rangliste und Technik-Erklärung; Lobby als Karten (Chat, Mitspieler mit Ping, 💤 AFK, Name ändern, Einladen mit Link und QR-Code,
+    Spielmodus, Rangliste, Verlassen). Chat über den Gastgeber (neue Mitspieler bekommen die letzten 20 Nachrichten), im Spiel unten
+    links (Enter = schreiben), Popups abschaltbar, auf dem Handy als Knopf mit Zähler. Rangliste (Siege, Treffer, Runden) im
+    localStorage, beim Beitreten zusammengeführt. Countdown-Kreis und Pausenkarte wie bei BombRe. Fliegen ist zu Beginn aus.
+    WebRTC über PeerJS, kein eigener Server; der Gastgeber-Tab muss offen bleiben. Testen in zwei Tabs ohne Netz: `dorf.html?local`.
 - **Computer:** ins Bild klicken, Maus = umsehen, `W A S D` = gehen, `Shift` = schneller, `Leertaste` = springen,
   `F` = fliegen (`Leertaste`/`C` hoch/runter), `U` = Übersicht, `H` = Terrasse, `Esc` = Maus freigeben.
 - **Handy/Tablet:** linke Seite ziehen = gehen, rechte Seite ziehen = umsehen.
