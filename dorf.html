@@ -110,7 +110,7 @@
       <div class="tech">
         <p><b>Kurz gesagt:</b> Es gibt keinen Spiele-Server. Die Seite ist eine Handvoll statischer Dateien (HTML, CSS, JavaScript und die Messdaten des Dorfs), die GitHub Pages kostenlos ausliefert. Gespielt wird direkt zwischen euren Browsern.</p>
         <h3>1. Das Dorf</h3>
-        <p>Gelände, Häuser und Bäume stammen aus amtlichen Messdaten (Laserscan, 3D-Gebäudemodelle LoD2) von GeoPortal.MV, Straßen aus OpenStreetMap. Gezeichnet wird mit <code>three.js</code> (WebGL): Nebel in Schwaden, Himmel, Glühen und Farbstimmung entstehen in eigenen Shadern, Gras und Laub bewegen sich im Wind. Die Geräusche erzeugt die Web Audio API live.</p>
+        <p>Gelände, Häuser und Bäume stammen aus amtlichen Messdaten (Laserscan, 3D-Gebäudemodelle LoD2) von GeoPortal.MV, Straßen aus OpenStreetMap. Die Welt reicht bis zur Gemeindegrenze von Pinnow (rund 19 km² mit Godern und Neu Godern). Sie liegt in 250-m-Kacheln vor; geladen wird nur, was rund um dich liegt, und in der Ferne wird gröber gezeichnet. An der Grenze steht ein leuchtender Vorhang. Gezeichnet wird mit <code>three.js</code> (WebGL): Nebel in Schwaden, Himmel, Glühen und Farbstimmung entstehen in eigenen Shadern, Gras und Laub bewegen sich im Wind. Die Geräusche erzeugt die Web Audio API live.</p>
         <h3>2. Sich finden</h3>
         <p>Wer einen Raum erstellt, meldet sich beim kostenlosen Vermittlungsdienst von PeerJS unter einer Kennung an, die aus dem Raumnamen gebildet wird (<code>pinnowwalk-dorf-v2-raumname</code>). Wer beitritt, fragt nach genau dieser Kennung. Der Vermittler tauscht nur kurz die Verbindungsdaten aus, Spielinhalte laufen nie über ihn.</p>
         <h3>3. Direkt verbinden</h3>
@@ -215,6 +215,6 @@
 <div id="joystick"><div id="stick"></div></div>
 <div id="attribution">Daten: © GeoBasis-DE/M-V 2026, <a href="https://www.geoportal-mv.de" target="_blank" rel="noopener">GeoPortal.MV</a> · 3D: three.js</div>
 
-<script type="module" src="js/dorf.js?v=6"></script>
+<script type="module" src="js/dorf.js?v=7"></script>
 </body>
 </html>
