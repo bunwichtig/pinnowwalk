@@ -17,6 +17,13 @@
 - **Farbball Pinnow** (`dorf.html`): Mehrspieler-Farbballspiel im echten Dorf (Daten wie das Diorama `dorf2`), Grafik im Stil
   von Post-Aipocalypse (`js/look.js`: Nebel in Schwaden, Himmel, Glühen, Filmkurve, Gras und Laub im Wind; Stimmungen `L`,
   Grafik leicht/stark `G`).
+  - **Ganze Gemeinde** (`js/gemeinde.js`, Daten `data/gemeinde/`): Die Welt reicht bis zur Gemeindegrenze von Pinnow
+    (OSM-Relation 449934, 18,8 km² mit Godern und Neu Godern). 250-m-Kacheln mit Gelände (DGM1 auf 2 m), Bodenart, LoD2-Häusern
+    (Dachfarbe aus dem Luftbild), Bäumen und Büschen aus dem nDOM, Straßen und Wegen aus OSM und Seen. Geladen wird nur der
+    Umkreis des Spielers (Stark 620 m, Leicht 320 m), in der Ferne gröber (Raster 2/4/8/16 m, Fenster und Laub nur nah).
+    Die feinen 100 m um die Dorfstraße 2 bleiben wie bisher. An der Grenze steht ein leuchtender Vorhang, dahinter geht es nicht
+    weiter (auch nicht fliegend). Startorte liegen im Dorf (bis 260 m um die Dorfstraße 2). Die kleine Karte zeigt die Gemeinde
+    rund um den Spieler. Erzeugt mit `python3 tools/build_gemeinde.py`.
   - **Fenster und Türen** (`buildWindows` in `js/dorf.js`): an jedem LoD2-Haus wenige Fenster in unterschiedlicher Größe,
     nicht im Raster, mit Rahmen, Sprossen, Fensterbank; Klinkerhäuser mit dunkelbraunen Rahmen und Stichbogen, Giebelfenster,
     eine Haustür mit Stufe je Wohnhaus. Wände, an die ein Nachbarhaus grenzt, bleiben zu. Abends brennt in manchen Fenstern Licht.

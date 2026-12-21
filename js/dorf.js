@@ -4,6 +4,8 @@ import { setupGame, HP, TEAMS } from './together.js';
 import { makePaint, makePaintMap } from './paint.js';
 import { makeAvatar } from './avatar.js';
 import { sfx } from './audio.js';
+import { makeGemeinde, WATER } from './gemeinde.js';
+import * as GRASS_C from './gemeinde.js';
 import { U, MOODS, NOISE_GLSL, installFog, makeSky, makePost, leafTexture, leafMaterial, clumpGeometry, grassMaterial, makeRng } from './look.js';
 
 // Dorfstraße 2 im neuen Look: dieselben Messdaten wie das Diorama (data/dorfstrasse-2.json),
@@ -33,8 +35,9 @@ const COLORS = {
 
 // ---------- Grafikstufe ----------
 const QUALITY = {
-  stark: { name: 'Stark', ratio: 2, samples: 4, bloom: true, shadow: 4096, grass: 1, range: 70, leaves: 1 },
-  leicht: { name: 'Leicht', ratio: 1.25, samples: 0, bloom: false, shadow: 2048, grass: 0.4, range: 34, leaves: 0.6 },
+  // view/houses/trees: wie weit die Gemeinde rundherum gezeichnet wird (m); cards: Laubkarten je Baum in der Nähe
+  stark: { name: 'Stark', ratio: 2, samples: 4, bloom: true, shadow: 4096, grass: 1, range: 70, leaves: 1, view: 620, houses: 420, trees: 460, cards: 34, windows: 200, lod: [90, 200, 380] },
+  leicht: { name: 'Leicht', ratio: 1.25, samples: 0, bloom: false, shadow: 2048, grass: 0.4, range: 34, leaves: 0.6, view: 320, houses: 210, trees: 230, cards: 0, windows: 90, lod: [60, 140, 240] },
 };
 let qKey = store.get('pinnow-dorf-grafik') || (isTouch ? 'leicht' : 'stark');
 if (!QUALITY[qKey]) qKey = 'stark';
@@ -50,7 +53,7 @@ renderer.shadowMap.autoUpdate = false;        // alles steht still: Schatten nur
 const post = makePost(renderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 2500);
 camera.rotation.order = 'YXZ';
 const sky = makeSky();
 scene.add(sky);
@@ -89,7 +92,7 @@ function weathered(material, roof = false, foot = false) {
   return material;
 }
 
-let M;
+let M, W = null;          // W: die ganze Gemeinde (js/gemeinde.js), M: die feine Mitte um die Dorfstraße 2
 const terrainTris = [];
 const solids = [];
 const tops = new Map();     // Grundriss → höchster Dachpunkt
@@ -108,14 +111,30 @@ async function load() {
   if (M.attributionOsm) $('attribution').insertAdjacentText('beforeend', ' · ' + M.attributionOsm);
   $('loading').textContent = 'Baue das Dorf …';
   await new Promise((r) => setTimeout(r, 20));
+  try {
+    W = await makeGemeinde({ scene, U, groundMaterial: groundMaterial(), roadMaterial, houseEntries, changed: () => { renderer.shadowMap.needsUpdate = true; },
+      houseMeshes: (list, parent, win) => { buildHouses(list, parent); if (win) buildWindows(list, parent); } });
+    $('loading').textContent = 'Lade die Gemeinde …';
+    await W.preload(0, 0, 420);          // Startorte im Dorf brauchen die Höhen rundherum
+    $('attribution').insertAdjacentText('beforeend', ' · Gemeindegrenze: OpenStreetMap');
+  } catch (err) {
+    console.warn('Gemeinde nicht geladen, nur die Mitte', err);
+    W = null;
+  }
+  $('loading').textContent = 'Baue das Dorf …';
   buildGround();
-  buildHouses();
-  buildWindows();
+  houses.push(...buildHouses(M.buildings, scene));
+  for (const h of houses) solids.push(h.foot);
+  buildWindows(M.buildings, scene);
   buildTrees();
   buildStreet();
   grass = buildGrass();
   applyQuality();
   applyMood();
+  if (W) {
+    // Gemeinde einmal rund um die Mitte aufbauen, bevor es losgeht
+    for (let i = 0; i < 400 && !W.update(0, 0, Q); i++) if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+  }
   $('loading').textContent = '';
   $('btn-start').disabled = false;
   goHome();          // Fliegen ist zu Beginn aus: man steht auf der Terrasse
@@ -134,22 +153,11 @@ function buildGround() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  // Boden: Flecken aus Rauschen in mehreren Größen, Erde und Moos dazwischen
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 vW;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = 'varying vec3 vW;\n' + NOISE_GLSL + '\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float n = noise2(vW.xz * 0.11) * 0.45 + noise2(vW.xz * 0.6) * 0.3 + noise2(vW.xz * 2.7) * 0.15 + noise2(vW.xz * 11.0) * 0.1;
-        diffuseColor.rgb *= 0.72 + n * 0.5;
-        float bare = smoothstep(0.62, 0.78, noise2(vW.xz * 0.23 + 7.0) * 0.7 + noise2(vW.xz * 1.9) * 0.3);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.26, 0.18) * (0.8 + n * 0.4), bare * 0.45);
-      }`);
-  };
-  const ground = add(new THREE.Mesh(g, m));
+  const ground = add(new THREE.Mesh(g, groundMaterial()));
   ground.castShadow = false;
   for (const t of tris) terrainTris.push(t.map((k) => verts[k]));
   indexTerrain();
+  if (W) return;           // rundherum geht die Gemeinde weiter: keine Seitenwände
 
   // Seitenwände des Dioramas
   const w = [];
@@ -163,8 +171,38 @@ function buildGround() {
   add(new THREE.Mesh(wg, mat(COLORS.earth, { side: THREE.DoubleSide })));
 }
 
+// Boden: Flecken aus Rauschen in mehreren Größen, Erde und Moos dazwischen
+let groundMat = null;
+function groundMaterial() {
+  if (groundMat) return groundMat;
+  const m = groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 vW;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = 'varying vec3 vW;\n' + NOISE_GLSL + '\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float n = noise2(vW.xz * 0.11) * 0.45 + noise2(vW.xz * 0.6) * 0.3 + noise2(vW.xz * 2.7) * 0.15 + noise2(vW.xz * 11.0) * 0.1;
+        diffuseColor.rgb *= 0.72 + n * 0.5;
+        float bare = smoothstep(0.62, 0.78, noise2(vW.xz * 0.23 + 7.0) * 0.7 + noise2(vW.xz * 1.9) * 0.3);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.26, 0.18) * (0.8 + n * 0.4), bare * 0.45);
+      }`);
+  };
+  return m;
+}
+
 // ---------- Häuser aus LoD2 ----------
-function buildHouses() {
+/** Kollisionsdaten der Häuser: Grundriss, höchster Dachpunkt, Dachdreiecke */
+function houseEntries(list) {
+  return list.map((b) => {
+    let top = -Infinity;
+    for (let i = 1; i < b.roof.length; i += 3) top = Math.max(top, b.roof[i]);
+    const rt = [];
+    for (let i = 0; i < b.roof.length; i += 9) rt.push([[b.roof[i], b.roof[i + 1], b.roof[i + 2]], [b.roof[i + 3], b.roof[i + 4], b.roof[i + 5]], [b.roof[i + 6], b.roof[i + 7], b.roof[i + 8]]]);
+    const rxs = rt.flat().map((v) => v[0]), rzs = rt.flat().map((v) => v[2]);
+    return { foot: b.foot, top, roof: rt, rb: [Math.min(...rxs), Math.max(...rxs), Math.min(...rzs), Math.max(...rzs)] };
+  });
+}
+const houseMats = new Map();
+function buildHouses(list, parent) {
   const buckets = new Map(), aboves = new Map();
   const put = (key, arr, low) => {
     if (!buckets.has(key)) { buckets.set(key, []); aboves.set(key, []); }
@@ -172,21 +210,13 @@ function buildHouses() {
     if (low != null) for (let i = 1; i < arr.length; i += 3) aboves.get(key).push(arr[i] - low);
   };
   let hash = 0;
-  for (const b of M.buildings) {
+  for (const b of list) {
     hash = (hash * 31 + b.foot.length + Math.round(b.foot[0][0] * 7)) >>> 0;
     const nb = COLORS.neighbours[hash % COLORS.neighbours.length];
     let low = Infinity;
     for (let i = 1; i < b.wall.length; i += 3) low = Math.min(low, b.wall[i]);
     put('w' + (b.wallTone ? COLORS.walls[b.wallTone] : nb), b.wall, low);
     put('r' + (b.roofTone ? COLORS.roofs[b.roofTone] : COLORS.roof), b.roof);
-    solids.push(b.foot);
-    let top = -Infinity;
-    for (let i = 1; i < b.roof.length; i += 3) top = Math.max(top, b.roof[i]);
-    tops.set(b.foot, top);
-    const rt = [];
-    for (let i = 0; i < b.roof.length; i += 9) rt.push([[b.roof[i], b.roof[i + 1], b.roof[i + 2]], [b.roof[i + 3], b.roof[i + 4], b.roof[i + 5]], [b.roof[i + 6], b.roof[i + 7], b.roof[i + 8]]]);
-    const rxs = rt.flat().map((v) => v[0]), rzs = rt.flat().map((v) => v[2]);
-    houses.push({ foot: b.foot, top, roof: rt, rb: [Math.min(...rxs), Math.max(...rxs), Math.min(...rzs), Math.max(...rzs)] });
   }
   for (const [key, pos] of buckets) {
     const g = new THREE.BufferGeometry();
@@ -194,8 +224,12 @@ function buildHouses() {
     g.computeVertexNormals();
     const roof = key[0] === 'r';
     if (!roof) g.setAttribute('above', new THREE.Float32BufferAttribute(aboves.get(key), 1));
-    add(new THREE.Mesh(g, weathered(mat(+key.slice(1), { side: THREE.DoubleSide }), roof, !roof)));
+    if (!houseMats.has(key)) houseMats.set(key, weathered(mat(+key.slice(1), { side: THREE.DoubleSide }), roof, !roof));
+    const mesh = new THREE.Mesh(g, houseMats.get(key));
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
   }
+  return houseEntries(list);
 }
 
 // ---------- Fenster und Türen ----------
@@ -204,7 +238,8 @@ function buildHouses() {
 // Wo ein Nachbarhaus anschließt, bleibt die Wand zu. Abends brennt in manchen Fenstern Licht.
 const WIN = { brown: 0x3e2c22, white: 0xeeebe4, glass: 0x3b4b56, sill: 0x9d978d, arch: 0x9e5844, door: [0x4a3426, 0x5b3a2a, 0x2f4a3c, 0x6b6f72] };
 const litWindows = new THREE.MeshLambertMaterial({ color: 0x3b4b56, emissive: 0x000000, flatShading: true });
-function buildWindows() {
+let winMats = null;
+function buildWindows(list, parent) {
   const parts = { brown: [], white: [], glass: [], lit: [], sill: [], arch: [], door0: [], door1: [], door2: [], door3: [] };
   const P = new THREE.Vector3();
   // Quader an einer Wand: s = entlang der Wand, y = Höhe (Mitte), d = Abstand vor der Wand (Mitte)
@@ -219,10 +254,10 @@ function buildWindows() {
     const tri = [...q(4, 5, 7, 6), ...q(1, 0, 2, 3), ...q(0, 4, 6, 2), ...q(5, 1, 3, 7), ...q(2, 6, 7, 3), ...q(0, 1, 5, 4)];
     for (const v of tri) parts[key].push(...v);
   };
-  const feet = M.buildings.map((b) => b.foot);
+  const feet = list.map((b) => b.foot);
   const blocked = (b, x, z) => feet.some((f) => f !== b.foot && pointInPoly(x, z, f));
 
-  for (const b of M.buildings) {
+  for (const b of list) {
     let seed = 0;
     for (const ch of b.id) seed = (seed * 33 + ch.charCodeAt(0)) >>> 0;
     const r = makeRng(seed);
@@ -360,19 +395,20 @@ function buildWindows() {
   }
   const two = { side: THREE.DoubleSide };
   litWindows.side = THREE.DoubleSide;
-  const mats = {
+  const mats = winMats || (winMats = {
     brown: mat(WIN.brown, two), white: mat(WIN.white, two), sill: mat(WIN.sill, two), arch: weathered(mat(WIN.arch, two)),
     glass: new THREE.MeshPhongMaterial({ color: WIN.glass, specular: 0x8899aa, shininess: 90, flatShading: true, ...two }),
     lit: litWindows,
-  };
-  WIN.door.forEach((c, i) => (mats['door' + i] = mat(c, two)));
+  });
+  if (!mats.door0) WIN.door.forEach((c, i) => (mats['door' + i] = mat(c, two)));
   for (const [key, pos] of Object.entries(parts)) {
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    const m = add(new THREE.Mesh(g, mats[key]));
-    m.castShadow = false;
+    const m = new THREE.Mesh(g, mats[key]);
+    m.receiveShadow = true;
+    parent.add(m);
   }
 }
 
@@ -514,14 +550,69 @@ function buildGrass() {
     scene.add(mesh);
     chunks.push({ mesh, g, n, x: ch.cx, z: ch.cz });
   }
+  // Gras in der übrigen Gemeinde: 10-m-Felder entstehen rund um den Spieler und verschwinden wieder
+  const GRASSY = { [GRASS_C.GRASS]: 1, [GRASS_C.MEADOW]: 0.9, [GRASS_C.GREENFIELD]: 0.8, [GRASS_C.REED]: 1, [GRASS_C.FOREST]: 0.25, [GRASS_C.FIELD]: 0.12 };
+  const outer = new Map();
+  function outerChunk(i, j) {
+    const spots = [], lifts = [], kinds = [];
+    const x0 = i * CHUNK, z0 = j * CHUNK;
+    const want = Math.round(CHUNK * CHUNK * PER_M2);
+    const near = W.housesNear(x0 + CHUNK / 2, z0 + CHUNK / 2).filter((h) => h.rb[0] < x0 + CHUNK && h.rb[1] > x0 && h.rb[2] < z0 + CHUNK && h.rb[3] > z0);
+    for (let k = 0; k < want; k++) {
+      const x = x0 + r() * CHUNK, z = z0 + r() * CHUNK;
+      if (x * x + z * z < 99 * 99) continue;
+      const cl = W.classAt(x, z), dens = GRASSY[cl];
+      if (!dens || r() > dens) continue;
+      const y = W.heightAt(x, z);
+      if (y == null || near.some((h) => inBox(h.foot, x, z) && pointInPoly(x, z, h.foot))) continue;
+      const kind = cl === GRASS_C.MEADOW || cl === GRASS_C.REED || cl === GRASS_C.FIELD ? 1 : r() < 0.25 ? 1 : 0;
+      spots.push(x, z, r() * 6.283, (kind ? r.range(0.28, 0.6) : r.range(0.16, 0.34)) * (r() < 0.03 ? 1.8 : 1));
+      lifts.push(y - 0.02); kinds.push(kind);
+    }
+    if (!lifts.length) return { mesh: null, n: 0, x: x0 + CHUNK / 2, z: z0 + CHUNK / 2 };
+    const base = clumps[(i * 7 + j * 3 & 0xffff) % 3];
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = base.index;
+    g.attributes.position = base.attributes.position;
+    g.attributes.h = base.attributes.h;
+    g.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
+    g.setAttribute('lift', new THREE.InstancedBufferAttribute(new Float32Array(lifts), 1));
+    g.setAttribute('kind', new THREE.InstancedBufferAttribute(new Float32Array(kinds), 1));
+    g.instanceCount = lifts.length;
+    const lo = Math.min(...lifts), hi = Math.max(...lifts);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + CHUNK / 2, (lo + hi) / 2 + 0.4, z0 + CHUNK / 2), CHUNK * 0.75 + (hi - lo) / 2 + 1);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    return { mesh, g, n: lifts.length, x: x0 + CHUNK / 2, z: z0 + CHUNK / 2 };
+  }
+  const fade = (c, d) => {
+    c.mesh.visible = d < Q.range;
+    const f = d < 15 ? 1 : d < 30 ? 0.55 : d < 50 ? 0.3 : 0.15;
+    c.g.instanceCount = Math.floor(c.n * Q.grass * f);
+  };
   return {
-    material,
+    material, outer,
     update(px, pz) {
-      for (const c of chunks) {
+      for (const c of chunks) fade(c, Math.hypot(c.x - px, c.z - pz) - CHUNK * 0.7);
+      if (!W) return;
+      const R = Q.range + CHUNK;
+      const todo = [];
+      for (let i = Math.floor((px - R) / CHUNK); i <= Math.floor((px + R) / CHUNK); i++)
+        for (let j = Math.floor((pz - R) / CHUNK); j <= Math.floor((pz + R) / CHUNK); j++) {
+          const cx = (i + 0.5) * CHUNK, cz = (j + 0.5) * CHUNK, d = Math.hypot(cx - px, cz - pz);
+          if (outer.has(i * 100000 + j) || d > R || cx * cx + cz * cz < 90 * 90) continue;
+          if (W.heightAt(cx, cz) == null) continue;                 // Kachel noch nicht geladen
+          todo.push([d, i, j]);
+        }
+      todo.sort((a, b) => a[0] - b[0]);
+      for (const [, i, j] of todo.slice(0, 8)) outer.set(i * 100000 + j, outerChunk(i, j));   // die nächsten zuerst
+      for (const [key, c] of outer) {
         const d = Math.hypot(c.x - px, c.z - pz) - CHUNK * 0.7;
-        c.mesh.visible = d < Q.range;
-        const f = d < 15 ? 1 : d < 30 ? 0.55 : d < 50 ? 0.3 : 0.15;
-        c.g.instanceCount = Math.floor(c.n * Q.grass * f);
+        if (d > R + 30) {
+          if (c.mesh) { scene.remove(c.mesh); c.g.dispose(); }
+          outer.delete(key);
+        } else if (c.mesh) fade(c, d);
       }
     },
   };
@@ -567,6 +658,14 @@ function meshFrom(d, color, rough) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, roadMaterial(color, rough));
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+const roadMats = new Map();
+function roadMaterial(color, rough) {
+  const key = color + '_' + !!rough;
+  if (roadMats.has(key)) return roadMats.get(key);
   const m = mat(color, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, flatShading: false });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec3 vW;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -577,9 +676,9 @@ function meshFrom(d, color, rough) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.13, 0.12), smoothstep(0.7, 0.85, noise2(vW.xz * 0.5 + 3.0)) * 0.25);
       }`);
   };
-  const mesh = new THREE.Mesh(g, m);
-  mesh.receiveShadow = true;
-  scene.add(mesh);
+  m.customProgramCacheKey = () => 'road' + !!rough;
+  roadMats.set(key, m);
+  return m;
 }
 
 function buildStreet() {
@@ -717,8 +816,8 @@ function applyMood() {
   scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((x) => (x.needsUpdate = true)); });
   const dir = new THREE.Vector3(...m.sun).normalize();
   U.sun.value.copy(dir);
-  sun.position.copy(dir).multiplyScalar(220);
-  sun.target.position.set(0, 0, 0);
+  sun.target.position.set(shadowAt.x, 0, shadowAt.z);
+  sun.position.copy(dir).multiplyScalar(220).add(sun.target.position);
   sun.color.copy(m.sunColor); sun.intensity = m.sunI;
   hemi.color.copy(m.hemiSky); hemi.groundColor.copy(m.hemiGround); hemi.intensity = m.hemi;
   sky.material.uniforms.zenith.value.copy(m.zenith);
@@ -811,8 +910,12 @@ function terrainHeight(x, z) {
     const y = triY(x, z, a, b, c);
     if (y != null) return y;
   }
-  return null;
+  return W ? W.heightAt(x, z) : null;
 }
+/** Häuser in der Nähe: die der Mitte und die der geladenen Gemeinde-Kacheln */
+const housesAt = (x, z) => (W && x * x + z * z > 140 * 140 ? W.housesNear(x, z) : W ? houses.concat(W.housesNear(x, z)) : houses);
+const trunksAt = (x, z) => (W ? trunkCols.concat(W.trunksNear(x, z)) : trunkCols);
+const blobsAt = (x, z) => (W ? blobs.concat(W.blobsNear(x, z)) : blobs);
 function onDeck(x, z) {
   for (const j of decks) {
     const dx = j.x1 - j.x0, dz = j.z1 - j.z0, L2 = dx * dx + dz * dz;
@@ -825,7 +928,7 @@ function onDeck(x, z) {
 /** höchster Dachpunkt über (x, z) samt Dreieck, oder null */
 function roofAt(x, z) {
   let best = null;
-  for (const h of houses) {
+  for (const h of housesAt(x, z)) {
     const b = h.rb;
     if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) continue;
     for (const t of h.roof) {
@@ -851,24 +954,30 @@ function groundAt(x, z, feet = Infinity) {
   return g;
 }
 function inHouse(x, z) {
-  for (const h of houses) if (inBox(h.foot, x, z) && pointInPoly(x, z, h.foot)) return h;
+  for (const h of housesAt(x, z)) if (inBox(h.foot, x, z) && pointInPoly(x, z, h.foot)) return h;
   return null;
 }
 /** blockiert an (x, z) für jemanden mit Füßen auf Höhe feet? (Hauswand, Stamm, Häuschen) */
 function solidAt(x, z, feet) {
   if (inHouse(x, z)) { const r = roofAt(x, z); if (!r || r.y > feet + STEP) return 'house'; }
-  for (const t of trunkCols) if (feet < t.top && Math.hypot(x - t.x, z - t.z) < t.r + 0.22) return 'trunk';
+  for (const t of trunksAt(x, z)) if (feet < t.top && Math.hypot(x - t.x, z - t.z) < t.r + 0.22) return 'trunk';
   for (const s of shelters) if (feet < s.top - STEP && inShelter(s, x, z, 0.15)) return 'shelter';
   return null;
 }
 function walkable(x, z, feet = -Infinity) {
   if (onDeck(x, z) != null) return !solidAt(x, z, feet === -Infinity ? onDeck(x, z) : feet);
-  if (!pointInPoly(x, z, M.area) || terrainHeight(x, z) == null) return false;
+  if (!inPlay(x, z) || terrainHeight(x, z) == null) return false;
   const f = feet === -Infinity ? terrainHeight(x, z) : feet;
   if (solidAt(x, z, f)) return false;
   // Körper hat 25 cm Radius: auch rundherum nicht in Wände laufen
   for (const [ox, oz] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) if (solidAt(x + ox, z + oz, f) === 'house') return false;
   return true;
+}
+
+/** im Spielfeld? Die feine Mitte oder innerhalb der Gemeindegrenze, aber nicht im See */
+function inPlay(x, z) {
+  if (pointInPoly(x, z, M.area)) return true;
+  return !!W && W.inside(x, z) && W.classAt(x, z) !== WATER;
 }
 
 // Farbbälle: wo schlagen sie ein? Gelände, Dach, Wand, Stamm, Häuschen, Laub (schluckt den Ball)
@@ -895,12 +1004,12 @@ function collide(prev, p) {
     }
     if (inHouse(p.x, p.z) && !h) return wallHit(prev, p, inHouse(p.x, p.z));
   }
-  for (const t of trunkCols) {
+  for (const t of trunksAt(p.x, p.z)) {
     if (p.y > t.top) continue;
     const d = Math.hypot(p.x - t.x, p.z - t.z);
     if (d < t.r + R_BALL) { const n = new THREE.Vector3(p.x - t.x, 0, p.z - t.z).normalize(); return { point: new THREE.Vector3(t.x + n.x * t.r, p.y, t.z + n.z * t.r), normal: n, kind: 'wall' }; }
   }
-  for (const b of blobs) {
+  for (const b of blobsAt(p.x, p.z)) {
     const dx = (p.x - b.x) / b.rx, dy = (p.y - b.y) / b.ry, dz = (p.z - b.z) / b.rz;
     if (dx * dx + dy * dy + dz * dz < 1) return { point: p.clone(), normal: new THREE.Vector3(dx, dy, dz).normalize(), kind: 'soft' };
   }
@@ -1090,7 +1199,10 @@ function update(dt) {
   player.vel.y = damp(player.vel.y, tz, grip, dt);
   let moved = 0;
   if (player.fly) {
+    const fx = p.x, fz = p.z;
     p.x += player.vel.x * dt; p.z += player.vel.y * dt;
+    // auch fliegend nicht über die Gemeindegrenze
+    if (W && !W.inside(p.x, p.z) && !pointInPoly(p.x, p.z, M.area)) { p.x = fx; p.z = fz; player.vel.set(0, 0); }
     if (keys.has('Space')) p.y += speed * dt;
     if (keys.has('KeyC')) p.y -= speed * dt;
     const g = groundAt(p.x, p.z);
@@ -1165,7 +1277,10 @@ function update(dt) {
 }
 
 // ---------- Startorte ----------
+// Startorte: im Dorf (bis 260 m um die Dorfstraße 2), damit man sich in der großen Gemeinde findet
+const SPAWN_R = 260;
 function areaBox() {
+  if (W) return { x0: -SPAWN_R, x1: SPAWN_R, z0: -SPAWN_R, z1: SPAWN_R };
   const xs = M.area.map((p) => p[0]), zs = M.area.map((p) => p[1]);
   return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
 }
@@ -1178,9 +1293,11 @@ function spotFor(team = -1) {
     let x = b.x0 + Math.random() * (b.x1 - b.x0), z = b.z0 + Math.random() * (b.z1 - b.z0);
     if (team === 0) x = b.x0 + 8 + Math.random() * (b.x1 - b.x0) * 0.3;
     if (team === 1) x = b.x1 - 8 - Math.random() * (b.x1 - b.x0) * 0.3;
+    if (W && Math.hypot(x, z) > SPAWN_R) continue;
     if (!(walkable(x, z) && walkable(x + 3, z) && walkable(x - 3, z) && walkable(x, z + 3) && walkable(x, z - 3))) continue;
     found++;
-    const d = others.length ? Math.min(...others.map((o) => Math.hypot(o.x - x, o.z - z))) : Math.random() * 100;
+    let d = others.length ? Math.min(...others.map((o) => Math.hypot(o.x - x, o.z - z))) : Math.random() * 100;
+    if (W) d = Math.min(d, 90) + Math.random() * 10;     // weit genug weg, aber nicht am anderen Ende des Dorfs
     if (!best || d > best.d) best = { x, z, d };
   }
   return best;
@@ -1436,8 +1553,47 @@ function hudTick() {
 const mini = $('minimap');
 let mctx = mini.getContext('2d');
 let mapView = null;
+// Karte der Gemeinde (data/gemeinde/map.png): Ausschnitt rund um den Spieler, Norden oben
+const MAP_SPAN = 520;
+let gmap = null;
+function mapXf() {
+  const s = mini.width, k = s / MAP_SPAN;
+  const cx = player.pos.x, cz = player.pos.z;
+  return { s, k, cx, cz, tx: (x) => s / 2 + (x - cx) * k, tz: (z) => s / 2 + (z - cz) * k };
+}
+function drawGemeindeMap() {
+  if (!gmap) {
+    gmap = new Image();
+    gmap.src = 'data/gemeinde/' + W.meta.map.file;
+  }
+  const { s, k, tx, tz } = mapXf();
+  const mpp = W.meta.map.mpp, [nx, nz] = W.meta.nw;
+  mctx.fillStyle = '#eef0f2'; mctx.fillRect(0, 0, s, s);
+  if (gmap.complete && gmap.naturalWidth) {
+    mctx.imageSmoothingEnabled = true;
+    mctx.drawImage(gmap, tx(nx), tz(nz), gmap.naturalWidth * mpp * k, gmap.naturalHeight * mpp * k);
+  }
+  mctx.globalAlpha = 0.8;
+  const ps = paintMap.size;
+  mctx.drawImage(paintMap.texture.image, tx(-ps / 2), tz(-ps / 2), ps * k, ps * k);
+  mctx.globalAlpha = 1;
+  mctx.font = '600 10px system-ui, sans-serif';
+  mctx.textAlign = 'center';
+  for (const pl of W.meta.places) {
+    const x = tx(pl.x), y = tz(pl.z);
+    if (x < -40 || x > s + 40 || y < -10 || y > s + 10) continue;
+    mctx.lineWidth = 3; mctx.strokeStyle = 'rgba(255,255,255,0.85)'; mctx.strokeText(pl.name, x, y);
+    mctx.fillStyle = '#333'; mctx.fillText(pl.name, x, y);
+  }
+  return { tx, tz };
+}
+
 function drawMinimap() {
   const s = mini.width;
+  if (W) {
+    const { tx, tz } = drawGemeindeMap();
+    return drawMarkers(tx, tz);
+  }
   if (!mapView) {
     const xs = M.area.map((p) => p[0]), zs = M.area.map((p) => p[1]);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
@@ -1479,6 +1635,9 @@ function drawMinimap() {
   const ps = paintMap.size;
   mctx.drawImage(paintMap.texture.image, tx(-ps / 2), tz(-ps / 2), ps * k, ps * k);
   mctx.globalAlpha = 1;
+  drawMarkers(tx, tz);
+}
+function drawMarkers(tx, tz) {
   for (const d of game.dots()) {
     mctx.fillStyle = d.color; mctx.strokeStyle = '#222'; mctx.lineWidth = 1;
     mctx.beginPath(); mctx.arc(tx(d.x), tz(d.z), 4.5, 0, 7); mctx.fill(); mctx.stroke();
@@ -1493,10 +1652,11 @@ function drawMinimap() {
   mctx.restore();
 }
 mini.addEventListener('click', (e) => {
-  if (!mapView || game.playing) return;
+  if ((!mapView && !W) || game.playing) return;
   const r = mini.getBoundingClientRect();
-  const x = mapView.cx + ((e.clientX - r.left) / r.width * mini.width - mini.width / 2) / mapView.k;
-  const z = mapView.cz + ((e.clientY - r.top) / r.height * mini.width - mini.width / 2) / mapView.k;
+  const v = W ? mapXf() : mapView;
+  const x = v.cx + ((e.clientX - r.left) / r.width * mini.width - mini.width / 2) / v.k;
+  const z = v.cz + ((e.clientY - r.top) / r.height * mini.width - mini.width / 2) / v.k;
   if (player.fly) player.pos.set(x, player.pos.y, z);
   else if (walkable(x, z)) teleport(x, z, player.yaw, player.pitch);
 });
@@ -1510,6 +1670,18 @@ $('btn-start').onclick = () => enterWorld();
 $('btn-random-spot').onclick = () => randomSpot();
 $('end-close').onclick = () => $('endscreen').classList.add('hidden');
 addEventListener('resize', resize);
+
+// Schatten folgen dem Spieler durch die Gemeinde (neu berechnet erst nach 40 m)
+const shadowAt = new THREE.Vector3();
+function followShadow() {
+  const p = player.pos;
+  if (Math.hypot(p.x - shadowAt.x, p.z - shadowAt.z) < 40) return;
+  shadowAt.set(p.x, 0, p.z);
+  const dir = new THREE.Vector3(...MOODS[moodIx].sun).normalize();
+  sun.target.position.set(p.x, groundLevel, p.z);
+  sun.position.copy(dir).multiplyScalar(220).add(sun.target.position);
+  renderer.shadowMap.needsUpdate = true;
+}
 
 // ---------- Hauptschleife ----------
 const lastG = new THREE.Vector3();
@@ -1542,13 +1714,17 @@ renderer.setAnimationLoop(() => {
   $('cross').classList.toggle('hidden', !$('start').classList.contains('hidden') || player.fly);
   scene.fog.near = clock.elapsedTime * 0.6;         // Wind im Nebel
   if (grass && (frame % 4 === 0 || moved2(player.pos))) grass.update(player.pos.x, player.pos.z);
+  if (W) {
+    W.update(player.pos.x, player.pos.z, { ...Q, view: Math.min(Q.view, MOODS[moodIx].see * 1.6 + 80) });
+    followShadow();
+  }
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);
   post.render(clock.elapsedTime);
   if (frame++ % 3 === 0) drawMinimap();
 });
 
-window.pinnow = { _update: (dt) => update(dt), player, look, teleport, goHome, overview, groundAt, roofAt, solidAt, wallAhead, fire, randomSpot, game, setMood: (i) => { moodIx = i; applyMood(); }, renderer, keys };
+window.pinnow = { W: () => W, grass: () => grass, _update: (dt) => update(dt), player, look, teleport, goHome, overview, groundAt, roofAt, solidAt, wallAhead, fire, randomSpot, game, setMood: (i) => { moodIx = i; applyMood(); }, renderer, keys };
 
 load().catch((err) => {
   console.error(err);
