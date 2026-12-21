@@ -17,6 +17,9 @@
 - **Farbball Pinnow** (`dorf.html`): Mehrspieler-Farbballspiel im echten Dorf (Daten wie das Diorama `dorf2`), Grafik im Stil
   von Post-Aipocalypse (`js/look.js`: Nebel in Schwaden, Himmel, Glühen, Filmkurve, Gras und Laub im Wind; Stimmungen `L`,
   Grafik leicht/stark `G`).
+  - **Fenster und Türen** (`buildWindows` in `js/dorf.js`): an jedem LoD2-Haus wenige Fenster in unterschiedlicher Größe,
+    nicht im Raster, mit Rahmen, Sprossen, Fensterbank; Klinkerhäuser mit dunkelbraunen Rahmen und Stichbogen, Giebelfenster,
+    eine Haustür mit Stufe je Wohnhaus. Wände, an die ein Nachbarhaus grenzt, bleiben zu. Abends brennt in manchen Fenstern Licht.
   - **Spiel** (`js/together.js`): Jeder gegen jeden oder Team Rot gegen Blau, Runden 3/5/10 Minuten (15 Treffer gewinnen
     vorzeitig), 3 Lebenspunkte, Kopftreffer zählen doppelt, nach 4 s ohne Treffer kommt Leben zurück, 3 s raus und
     Neustart an einem freien Ort (im Team in der eigenen Hälfte). Countdown, Trefferliste (`Tab` groß), Meldungen, Endwertung.

@@ -110,6 +110,7 @@ async function load() {
   await new Promise((r) => setTimeout(r, 20));
   buildGround();
   buildHouses();
+  buildWindows();
   buildTrees();
   buildStreet();
   grass = buildGrass();
@@ -194,6 +195,184 @@ function buildHouses() {
     const roof = key[0] === 'r';
     if (!roof) g.setAttribute('above', new THREE.Float32BufferAttribute(aboves.get(key), 1));
     add(new THREE.Mesh(g, weathered(mat(+key.slice(1), { side: THREE.DoubleSide }), roof, !roof)));
+  }
+}
+
+// ---------- Fenster und Türen ----------
+// Nach den Fotos aus Pinnow: wenige Fenster in unterschiedlicher Größe, nicht im Raster. Klinkerhäuser mit
+// dunkelbraunen Rahmen und Stichbogen, Putzhäuser meist weiße Rahmen. Giebelfenster, eine Haustür je Wohnhaus.
+// Wo ein Nachbarhaus anschließt, bleibt die Wand zu. Abends brennt in manchen Fenstern Licht.
+const WIN = { brown: 0x3e2c22, white: 0xeeebe4, glass: 0x3b4b56, sill: 0x9d978d, arch: 0x9e5844, door: [0x4a3426, 0x5b3a2a, 0x2f4a3c, 0x6b6f72] };
+const litWindows = new THREE.MeshLambertMaterial({ color: 0x3b4b56, emissive: 0x000000, flatShading: true });
+function buildWindows() {
+  const parts = { brown: [], white: [], glass: [], lit: [], sill: [], arch: [], door0: [], door1: [], door2: [], door3: [] };
+  const P = new THREE.Vector3();
+  // Quader an einer Wand: s = entlang der Wand, y = Höhe (Mitte), d = Abstand vor der Wand (Mitte)
+  const box = (key, wall, s, y, d, w, h, t) => {
+    const { ax, az, ux, uz, nx, nz } = wall;
+    const c = [];
+    for (const sz of [-1, 1]) for (const sy of [-1, 1]) for (const sx of [-1, 1]) {
+      const a = s + sx * w / 2, b = d + sz * t / 2;
+      c.push([ax + ux * a + nx * b, y + sy * h / 2, az + uz * a + nz * b]);
+    }
+    const q = (i, j, k, l) => [c[i], c[j], c[k], c[i], c[k], c[l]];
+    const tri = [...q(4, 5, 7, 6), ...q(1, 0, 2, 3), ...q(0, 4, 6, 2), ...q(5, 1, 3, 7), ...q(2, 6, 7, 3), ...q(0, 1, 5, 4)];
+    for (const v of tri) parts[key].push(...v);
+  };
+  const feet = M.buildings.map((b) => b.foot);
+  const blocked = (b, x, z) => feet.some((f) => f !== b.foot && pointInPoly(x, z, f));
+
+  for (const b of M.buildings) {
+    let seed = 0;
+    for (const ch of b.id) seed = (seed * 33 + ch.charCodeAt(0)) >>> 0;
+    const r = makeRng(seed);
+    const f = b.foot, n = f.length;
+    let low = Infinity, eave = Infinity, area = 0;
+    for (let i = 1; i < b.wall.length; i += 3) low = Math.min(low, b.wall[i]);
+    for (let i = 1; i < b.roof.length; i += 3) eave = Math.min(eave, b.roof[i]);
+    for (let i = 0; i < n; i++) area += f[i][0] * f[(i + 1) % n][1] - f[(i + 1) % n][0] * f[i][1];
+    area = Math.abs(area) / 2;
+    const wallH = eave - low;
+    if (wallH < 1.9 || area < 8) continue;
+    const shed = area < 30 || wallH < 2.4;
+    const brick = b.wallTone === 'brick', timber = b.wallTone === 'timber';
+    const frame = brick || timber || r() < 0.35 ? 'brown' : 'white';
+    const storeys = shed ? 1 : Math.max(1, Math.min(3, Math.floor((wallH - 0.2) / 2.7)));
+
+    // Wände mit Richtung, Länge, Außenseite und Giebelhöhe
+    const walls = [];
+    for (let i = 0; i < n; i++) {
+      const [ax, az] = f[i], [bx, bz] = f[(i + 1) % n];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1.6) continue;
+      const ux = (bx - ax) / len, uz = (bz - az) / len;
+      let nx = uz, nz = -ux;
+      if (pointInPoly((ax + bx) / 2 + nx * 0.3, (az + bz) / 2 + nz * 0.3, f)) { nx = -nx; nz = -nz; }
+      // Wanddreiecke dieser Seite als (t, y), damit man die Oberkante an jeder Stelle kennt (Traufe, Giebel)
+      const tris = [];
+      for (let k = 0; k < b.wall.length; k += 9) {
+        const tri = [];
+        for (let m = 0; m < 9; m += 3) {
+          const px = b.wall[k + m] - ax, pz = b.wall[k + m + 2] - az;
+          const t = px * ux + pz * uz;
+          if (Math.abs(px * uz - pz * ux) > 0.08 || t < -0.1 || t > len + 0.1) break;
+          tri.push([t, b.wall[k + m + 1]]);
+        }
+        if (tri.length === 3) tris.push(tri);
+      }
+      walls.push({ ax, az, ux, uz, nx, nz, len, tris });
+    }
+    if (!walls.length) continue;
+
+    // Oberkante der Wand an der Stelle s (höchster Schnitt einer Senkrechten mit den Wanddreiecken)
+    const topAt = (w, s) => {
+      let top = -Infinity;
+      for (const t of w.tris) for (let i = 0; i < 3; i++) {
+        const [t0, y0] = t[i], [t1, y1] = t[(i + 1) % 3];
+        if ((s - t0) * (s - t1) > 0 || t0 === t1) continue;
+        top = Math.max(top, y0 + (y1 - y0) * (s - t0) / (t1 - t0));
+      }
+      return top;
+    };
+    const ground = (w, s) => terrainHeight(w.ax + w.ux * s, w.az + w.uz * s) ?? low;
+    const free = (w, s) => !blocked(b, w.ax + w.ux * s + w.nx * 0.5, w.az + w.uz * s + w.nz * 0.5);
+
+    const windowAt = (w, s, yb, ww, wh, lit) => {
+      const ym = yb + wh / 2, fb = 0.065;
+      box(lit ? 'lit' : 'glass', w, s, ym, 0.02, ww, wh, 0.02);
+      box(frame, w, s - ww / 2, ym, 0.045, fb, wh + fb, 0.07);
+      box(frame, w, s + ww / 2, ym, 0.045, fb, wh + fb, 0.07);
+      box(frame, w, s, yb + wh, 0.045, ww + fb, fb, 0.07);
+      box(frame, w, s, yb, 0.045, ww + fb, fb, 0.07);
+      if (ww > 0.75) box(frame, w, s, ym, 0.045, 0.05, wh, 0.06);                 // Mittelpfosten
+      if (wh > 1.05) box(frame, w, s, yb + wh * 0.7, 0.045, ww, 0.045, 0.06);      // Kämpfer
+      box('sill', w, s, yb - 0.05, 0.08, ww + 0.2, 0.05, 0.16);                   // Fensterbank
+      if (brick) {                                                                // Stichbogen aus Klinker
+        const k = 5, span = ww + 0.24, rise = 0.1;
+        for (let j = 0; j < k; j++) {
+          const t = (j + 0.5) / k - 0.5;
+          box('arch', w, s + t * span, yb + wh + 0.13 + rise * (1 - 4 * t * t), 0.025, span / k + 0.03, 0.2, 0.03);
+        }
+      }
+    };
+    const doorAt = (w, s, g) => {
+      const dw = 1.0, dh = 2.1, key = 'door' + Math.floor(r() * 4), yb = g + 0.15;
+      box(key, w, s, yb + dh / 2, 0.03, dw, dh, 0.04);
+      box('glass', w, s, yb + dh - 0.35, 0.055, dw * 0.5, 0.35, 0.01);
+      box(frame, w, s - dw / 2 - 0.04, yb + dh / 2, 0.05, 0.08, dh + 0.08, 0.09);
+      box(frame, w, s + dw / 2 + 0.04, yb + dh / 2, 0.05, 0.08, dh + 0.08, 0.09);
+      box(frame, w, s, yb + dh + 0.04, 0.05, dw + 0.16, 0.08, 0.09);
+      box('sill', w, s, g + 0.07, 0.3, dw + 0.6, 0.18, 0.6);                     // Stufe
+      if (brick) for (let j = 0; j < 5; j++) {
+        const t = (j + 0.5) / 5 - 0.5;
+        box('arch', w, s + t * (dw + 0.3), yb + dh + 0.2 + 0.1 * (1 - 4 * t * t), 0.02, (dw + 0.3) / 5 + 0.01, 0.2, 0.04);
+      }
+    };
+
+    // Haustür: an einer langen, freien Wand, unten auf Geländehöhe
+    let door = null;
+    if (!shed) {
+      const cand = walls.filter((w) => w.len > 3.5 && free(w, w.len / 2));
+      if (cand.length) {
+        cand.sort((a, c) => c.len - a.len);
+        const w = cand[Math.floor(r() * Math.min(2, cand.length))];
+        const s = w.len * (0.3 + r() * 0.4), g = ground(w, s);
+        if (g - low < 1.2 && free(w, s)) { door = { w, s }; doorAt(w, s, g); }
+      }
+    }
+
+    // Fenster je Wand: Spalten mit unregelmäßigen Abständen und Größen, oben teils versetzt oder weggelassen
+    const SIZES = shed ? [[0.6, 0.6], [0.8, 0.5]] : [[0.62, 1.25], [0.75, 1.35], [0.95, 1.3], [1.15, 1.35], [0.5, 0.75], [1.4, 1.2]];
+    for (const w of walls) {
+      if (shed && r() < 0.55) continue;
+      const cols = [];
+      let s = 0.7 + r() * 1.2;
+      while (true) {
+        const [ww, wh] = SIZES[Math.floor(r() * SIZES.length)];
+        if (s + ww > w.len - 0.6) break;
+        cols.push({ s: s + ww / 2, ww, wh });
+        s += ww + 1.0 + r() * 2.2;
+        if (shed) break;
+      }
+      for (let st = 0; st < storeys; st++) {
+        for (const c of cols) {
+          if (r() < (st === 0 ? 0.22 : 0.3)) continue;
+          if (door && door.w === w && Math.abs(c.s - door.s) < c.ww / 2 + 0.9) continue;
+          if (!free(w, c.s - c.ww / 2) || !free(w, c.s + c.ww / 2)) continue;
+          const wh = st === 0 ? c.wh : Math.min(c.wh, 1.15);
+          const yb = low + (shed ? 1.2 : 0.95) + st * 2.7;
+          const g = Math.max(ground(w, c.s - c.ww / 2), ground(w, c.s + c.ww / 2));
+          if (yb < g + 0.5 || yb + wh > Math.min(eave, topAt(w, c.s - c.ww / 2), topAt(w, c.s + c.ww / 2)) - 0.35) continue;
+          windowAt(w, c.s, yb, c.ww, wh, r() < 0.35);
+        }
+      }
+      // Giebelfenster: wo die Wand in der Mitte deutlich über die Traufe ragt
+      if (shed || !free(w, w.len / 2)) continue;
+      const mid = w.len / 2, side = Math.min(topAt(w, 0.3), topAt(w, w.len - 0.3)), peak = topAt(w, mid);
+      if (!(peak > side + 1.8) || side < low + 2) continue;
+      const wh = Math.min(1.0, (peak - side) * 0.35), yb = side + 0.35, ww = 0.6 + r() * 0.2;
+      const fits = (s, ww) => topAt(w, s - ww / 2 - 0.1) > yb + wh + 0.25 && topAt(w, s + ww / 2 + 0.1) > yb + wh + 0.25;
+      if (fits(mid - 0.65, ww * 0.85) && fits(mid + 0.65, ww * 0.85) && r() < 0.5) {
+        windowAt(w, mid - 0.65, yb, ww * 0.85, wh, r() < 0.3);
+        windowAt(w, mid + 0.65, yb, ww * 0.85, wh, r() < 0.3);
+      } else if (fits(mid, ww)) windowAt(w, mid, yb, ww, wh, r() < 0.3);
+    }
+  }
+  const two = { side: THREE.DoubleSide };
+  litWindows.side = THREE.DoubleSide;
+  const mats = {
+    brown: mat(WIN.brown, two), white: mat(WIN.white, two), sill: mat(WIN.sill, two), arch: weathered(mat(WIN.arch, two)),
+    glass: new THREE.MeshPhongMaterial({ color: WIN.glass, specular: 0x8899aa, shininess: 90, flatShading: true, ...two }),
+    lit: litWindows,
+  };
+  WIN.door.forEach((c, i) => (mats['door' + i] = mat(c, two)));
+  for (const [key, pos] of Object.entries(parts)) {
+    if (!pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const m = add(new THREE.Mesh(g, mats[key]));
+    m.castShadow = false;
   }
 }
 
@@ -554,6 +733,8 @@ function applyMood() {
   post.bright.cut.value = m.cut;
   for (const l of lampGlow) l.intensity = m.lamps * 40;
   lampGlow.material.color.setRGB(1, 0.7, 0.4).multiplyScalar(m.lamps * 6 + 0.25);
+  litWindows.color.setHex(m.lamps > 0.5 ? 0x000000 : 0x3b4b56);
+  litWindows.emissive.setRGB(1, 0.66, 0.32).multiplyScalar(m.lamps > 0.5 ? 0.9 : 0);
   if (grass) {
     const u = grass.material.uniforms;
     u.sunColor.value.copy(m.sunColor).multiplyScalar(m.sunI * 0.55);
