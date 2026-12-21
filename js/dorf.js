@@ -92,7 +92,7 @@ function weathered(material, roof = false, foot = false) {
   return material;
 }
 
-let M, W = null;          // W: die ganze Gemeinde (js/gemeinde.js), M: die feine Mitte um die Dorfstraße 2
+let M, W = null, FOTO = null;   // FOTO: Angaben nach den Straßenfotos (data/strassenfotos.json)          // W: die ganze Gemeinde (js/gemeinde.js), M: die feine Mitte um die Dorfstraße 2
 const terrainTris = [];
 const solids = [];
 const tops = new Map();     // Grundriss → höchster Dachpunkt
@@ -105,6 +105,14 @@ let grass = null;
 
 async function load() {
   M = await (await fetch('data/dorfstrasse-2.json', { cache: 'no-cache' })).json();
+  try {
+    FOTO = await (await fetch('data/strassenfotos.json', { cache: 'no-cache' })).json();
+    const s = FOTO.source;
+    $('attribution').insertAdjacentHTML('beforeend', ` · Dorfstraße nach Fotos von „${s.photographer}“ (<a href="${s.collection}" target="_blank" rel="noopener">${s.name}</a>, <a href="${s.licenseUrl}" target="_blank" rel="noopener">${s.license}</a>)`);
+  } catch (err) {
+    console.warn('Straßenfotos nicht geladen', err);
+    FOTO = null;
+  }
   const ys = M.ground.verts.map((v) => v[1]).sort((a, b) => a - b);
   groundLevel = ys[Math.floor(ys.length / 2)];
   $('title').textContent = 'Farbball Pinnow';
@@ -112,7 +120,7 @@ async function load() {
   $('loading').textContent = 'Baue das Dorf …';
   await new Promise((r) => setTimeout(r, 20));
   try {
-    W = await makeGemeinde({ scene, U, groundMaterial: groundMaterial(), roadMaterial, houseEntries, changed: () => { renderer.shadowMap.needsUpdate = true; },
+    W = await makeGemeinde({ scene, U, groundMaterial: groundMaterial(), roadMaterial, houseEntries, treeKind, changed: () => { renderer.shadowMap.needsUpdate = true; },
       houseMeshes: (list, parent, win) => { buildHouses(list, parent); if (win) buildWindows(list, parent); } });
     $('loading').textContent = 'Lade die Gemeinde …';
     await W.preload(0, 0, 420);          // Startorte im Dorf brauchen die Höhen rundherum
@@ -128,6 +136,7 @@ async function load() {
   buildWindows(M.buildings, scene);
   buildTrees();
   buildStreet();
+  buildPhotoExtras();
   grass = buildGrass();
   applyQuality();
   applyMood();
@@ -202,6 +211,23 @@ function houseEntries(list) {
   });
 }
 const houseMats = new Map();
+/** Angaben zu einem Haus nach den Straßenfotos, oder undefined */
+const photoHouse = (b) => FOTO?.houses[b.id];
+/** Farbe aus einem Namen (brick, tile …) oder '#rrggbb' */
+const toneColor = (v, table, fallback) => (v == null ? fallback : v[0] === '#' ? parseInt(v.slice(1), 16) : table[v] ?? fallback);
+/** nächster Punkt der fotografierten Straße zu (x, z) samt Abstand */
+function nearStreet(x, z) {
+  let best = null;
+  const st = FOTO?.street || [];
+  for (let k = 0; k + 1 < st.length; k++) {
+    const [ax, az] = st[k], [bx, bz] = st[k + 1];
+    const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
+    const px = ax + ex * t, pz = az + ez * t, d = Math.hypot(x - px, z - pz);
+    if (!best || d < best.d) best = { x: px, z: pz, d };
+  }
+  return best;
+}
 function buildHouses(list, parent) {
   const buckets = new Map(), aboves = new Map();
   const put = (key, arr, low) => {
@@ -215,8 +241,9 @@ function buildHouses(list, parent) {
     const nb = COLORS.neighbours[hash % COLORS.neighbours.length];
     let low = Infinity;
     for (let i = 1; i < b.wall.length; i += 3) low = Math.min(low, b.wall[i]);
-    put('w' + (b.wallTone ? COLORS.walls[b.wallTone] : nb), b.wall, low);
-    put('r' + (b.roofTone ? COLORS.roofs[b.roofTone] : COLORS.roof), b.roof);
+    const ph = photoHouse(b);
+    put('w' + (ph ? toneColor(ph.wall, COLORS.walls, nb) : b.wallTone ? COLORS.walls[b.wallTone] : nb), b.wall, low);
+    put('r' + (ph ? toneColor(ph.roof, COLORS.roofs, COLORS.roof) : b.roofTone ? COLORS.roofs[b.roofTone] : COLORS.roof), b.roof);
   }
   for (const [key, pos] of buckets) {
     const g = new THREE.BufferGeometry();
@@ -240,7 +267,8 @@ const WIN = { brown: 0x3e2c22, white: 0xeeebe4, glass: 0x3b4b56, sill: 0x9d978d,
 const litWindows = new THREE.MeshLambertMaterial({ color: 0x3b4b56, emissive: 0x000000, flatShading: true });
 let winMats = null;
 function buildWindows(list, parent) {
-  const parts = { brown: [], white: [], glass: [], lit: [], sill: [], arch: [], door0: [], door1: [], door2: [], door3: [] };
+  // feste Teile; dazu Farbteile 'c<rrggbb>' (Gauben, Platten, Fachwerk in Haus- oder Dachfarbe)
+  const parts = { brown: [], white: [], glass: [], lit: [], sill: [], arch: [], beam: [], door0: [], door1: [], door2: [], door3: [] };
   const P = new THREE.Vector3();
   // Quader an einer Wand: s = entlang der Wand, y = Höhe (Mitte), d = Abstand vor der Wand (Mitte)
   const box = (key, wall, s, y, d, w, h, t) => {
@@ -252,8 +280,19 @@ function buildWindows(list, parent) {
     }
     const q = (i, j, k, l) => [c[i], c[j], c[k], c[i], c[k], c[l]];
     const tri = [...q(4, 5, 7, 6), ...q(1, 0, 2, 3), ...q(0, 4, 6, 2), ...q(5, 1, 3, 7), ...q(2, 6, 7, 3), ...q(0, 1, 5, 4)];
-    for (const v of tri) parts[key].push(...v);
+    const out = parts[key] || (parts[key] = []);
+    for (const v of tri) out.push(...v);
   };
+  // schräger Balken an einer Wand von (s0, y0) nach (s1, y1)
+  const beam = (key, wall, s0, y0, s1, y1, d, w) => {
+    const { ax, az, ux, uz, nx, nz } = wall, len = Math.hypot(s1 - s0, y1 - y0);
+    const ts = (s1 - s0) / len, ty = (y1 - y0) / len, os = -ty * w / 2, oy = ts * w / 2;
+    const P = (sv, yv, dv) => [ax + ux * sv + nx * dv, yv, az + uz * sv + nz * dv];
+    const a = P(s0 + os, y0 + oy, d), b = P(s1 + os, y1 + oy, d), c = P(s1 - os, y1 - oy, d), e = P(s0 - os, y0 - oy, d);
+    const out = parts[key] || (parts[key] = []);
+    for (const v of [a, b, c, a, c, e]) out.push(...v);
+  };
+  const hex = (n) => 'c' + n.toString(16).padStart(6, '0');
   const feet = list.map((b) => b.foot);
   const blocked = (b, x, z) => feet.some((f) => f !== b.foot && pointInPoly(x, z, f));
 
@@ -270,9 +309,11 @@ function buildWindows(list, parent) {
     const wallH = eave - low;
     if (wallH < 1.9 || area < 8) continue;
     const shed = area < 30 || wallH < 2.4;
-    const brick = b.wallTone === 'brick', timber = b.wallTone === 'timber';
-    const frame = brick || timber || r() < 0.35 ? 'brown' : 'white';
-    const storeys = shed ? 1 : Math.max(1, Math.min(3, Math.floor((wallH - 0.2) / 2.7)));
+    const ph = photoHouse(b);              // Angaben nach den Straßenfotos (sonst Regeln)
+    const brick = ph ? ph.wall === 'brick' : b.wallTone === 'brick', timber = !ph && b.wallTone === 'timber';
+    const frame = ph?.frame ? (ph.frame === 'white' ? 'white' : 'brown') : brick || timber || r() < 0.35 ? 'brown' : 'white';
+    const church = ph?.sizes === 'church';
+    const storeys = shed || church ? 1 : Math.max(1, Math.min(3, Math.floor((wallH - 0.2) / 2.7)));
 
     // Wände mit Richtung, Länge, Außenseite und Giebelhöhe
     const walls = [];
@@ -298,6 +339,26 @@ function buildWindows(list, parent) {
       walls.push({ ax, az, ux, uz, nx, nz, len, tris });
     }
     if (!walls.length) continue;
+    // Straßenseite: die Wand, deren Außenseite am ehesten zur fotografierten Straße zeigt
+    let street = null;
+    if (ph) {
+      let best = 0.35;
+      for (const w of walls) {
+        if (w.len < 2.5) continue;
+        const mx = w.ax + w.ux * w.len / 2, mz = w.az + w.uz * w.len / 2, p = nearStreet(mx, mz);
+        if (!p || p.d < 0.5) continue;
+        const dot = (w.nx * (p.x - mx) + w.nz * (p.z - mz)) / p.d + Math.min(0.3, w.len / 40);
+        if (dot > best) { best = dot; street = w; }
+      }
+    }
+    const roofY = (x, z) => {
+      let top = null;
+      for (let k = 0; k < b.roof.length; k += 9) {
+        const y = triY(x, z, [b.roof[k], b.roof[k + 1], b.roof[k + 2]], [b.roof[k + 3], b.roof[k + 4], b.roof[k + 5]], [b.roof[k + 6], b.roof[k + 7], b.roof[k + 8]]);
+        if (y != null && (top == null || y > top)) top = y;
+      }
+      return top;
+    };
 
     // Oberkante der Wand an der Stelle s (höchster Schnitt einer Senkrechten mit den Wanddreiecken)
     const topAt = (w, s) => {
@@ -322,7 +383,14 @@ function buildWindows(list, parent) {
       if (ww > 0.75) box(frame, w, s, ym, 0.045, 0.05, wh, 0.06);                 // Mittelpfosten
       if (wh > 1.05) box(frame, w, s, yb + wh * 0.7, 0.045, ww, 0.045, 0.06);      // Kämpfer
       box('sill', w, s, yb - 0.05, 0.08, ww + 0.2, 0.05, 0.16);                   // Fensterbank
-      if (brick) {                                                                // Stichbogen aus Klinker
+      if (church) {                                                               // Rundbogen der Kirchenfenster
+        const k = 7, rr = ww / 2;
+        for (let j = 0; j < k; j++) {
+          const a0 = Math.PI * j / k, a1 = Math.PI * (j + 1) / k;
+          beam('glass', w, s + Math.cos(a0) * rr * 0.92, yb + wh + Math.sin(a0) * rr * 0.92, s + Math.cos(a1) * rr * 0.92, yb + wh + Math.sin(a1) * rr * 0.92, 0.021, rr * 0.9);
+          beam('arch', w, s + Math.cos(a0) * (rr + 0.12), yb + wh + Math.sin(a0) * (rr + 0.12), s + Math.cos(a1) * (rr + 0.12), yb + wh + Math.sin(a1) * (rr + 0.12), 0.03, 0.24);
+        }
+      } else if (brick) {                                                         // Stichbogen aus Klinker
         const k = 5, span = ww + 0.24, rise = 0.1;
         for (let j = 0; j < k; j++) {
           const t = (j + 0.5) / k - 0.5;
@@ -346,7 +414,14 @@ function buildWindows(list, parent) {
 
     // Haustür: an einer langen, freien Wand, unten auf Geländehöhe
     let door = null;
-    if (!shed) {
+    if (street && ph.door === 'street' && street.len > 2.5) {
+      const w = street;
+      for (const f of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+        const s = w.len * f, g = ground(w, s);
+        if (g - low < 1.2 && free(w, s)) { door = { w, s }; doorAt(w, s, g); break; }
+      }
+    }
+    if (!shed && !door && !church) {
       const cand = walls.filter((w) => w.len > 3.5 && free(w, w.len / 2));
       if (cand.length) {
         cand.sort((a, c) => c.len - a.len);
@@ -357,27 +432,38 @@ function buildWindows(list, parent) {
     }
 
     // Fenster je Wand: Spalten mit unregelmäßigen Abständen und Größen, oben teils versetzt oder weggelassen
-    const SIZES = shed ? [[0.6, 0.6], [0.8, 0.5]] : [[0.62, 1.25], [0.75, 1.35], [0.95, 1.3], [1.15, 1.35], [0.5, 0.75], [1.4, 1.2]];
+    const SIZES = shed ? [[0.6, 0.6], [0.8, 0.5]] : church ? [[1.0, 2.4]] : ph?.sizes === 'old' ? [[0.8, 1.4], [0.85, 1.45], [0.75, 1.35]]
+      : [[0.62, 1.25], [0.75, 1.35], [0.95, 1.3], [1.15, 1.35], [0.5, 0.75], [1.4, 1.2]];
     for (const w of walls) {
       if (shed && r() < 0.55) continue;
+      const front = w === street;               // Straßenseite: wie auf den Fotos ruhiger und vollständiger
       const cols = [];
       let s = 0.7 + r() * 1.2;
+      if (church) s = 1.6;
       while (true) {
         const [ww, wh] = SIZES[Math.floor(r() * SIZES.length)];
-        if (s + ww > w.len - 0.6) break;
+        if (s + ww > w.len - (church ? 1.2 : 0.6)) break;
         cols.push({ s: s + ww / 2, ww, wh });
-        s += ww + 1.0 + r() * 2.2;
+        s += ww + (church ? 2.6 : front ? 1.2 + r() * 1.0 : 1.0 + r() * 2.2);
         if (shed) break;
+      }
+      if (church && cols.length) {                // gleichmäßig über die Wand verteilen
+        const used = cols[cols.length - 1].s - cols[0].s, shift = (w.len - used) / 2 - cols[0].s;
+        for (const c of cols) c.s += shift;
       }
       for (let st = 0; st < storeys; st++) {
         for (const c of cols) {
-          if (r() < (st === 0 ? 0.22 : 0.3)) continue;
+          if (r() < (church ? 0 : front ? 0.06 : st === 0 ? 0.22 : 0.3)) continue;
           if (door && door.w === w && Math.abs(c.s - door.s) < c.ww / 2 + 0.9) continue;
           if (!free(w, c.s - c.ww / 2) || !free(w, c.s + c.ww / 2)) continue;
-          const wh = st === 0 ? c.wh : Math.min(c.wh, 1.15);
-          const yb = low + (shed ? 1.2 : 0.95) + st * 2.7;
+          let wh = st === 0 ? c.wh : Math.min(c.wh, 1.15);
+          let yb = low + (shed ? 1.2 : church ? 1.8 : 0.95) + st * 2.7;
           const g = Math.max(ground(w, c.s - c.ww / 2), ground(w, c.s + c.ww / 2));
-          if (yb < g + 0.5 || yb + wh > Math.min(eave, topAt(w, c.s - c.ww / 2), topAt(w, c.s + c.ww / 2)) - 0.35) continue;
+          // Häuser von den Fotos: Fenster über dem Boden an dieser Stelle, Oberkante dieser Wand statt der niedrigsten Traufe
+          if (ph) yb = Math.max(yb, g + (church ? 1.6 : 0.85) + st * 2.7);
+          const top = Math.min(ph ? Infinity : eave, topAt(w, c.s - c.ww / 2), topAt(w, c.s + c.ww / 2)) - 0.35 - (church ? c.ww / 2 + 0.2 : 0);
+          if (church) wh = Math.min(wh, top - yb);
+          if (yb < g + 0.5 || wh < 0.6 || yb + wh > top) continue;
           windowAt(w, c.s, yb, c.ww, wh, r() < 0.35);
         }
       }
@@ -391,6 +477,39 @@ function buildWindows(list, parent) {
         windowAt(w, mid - 0.65, yb, ww * 0.85, wh, r() < 0.3);
         windowAt(w, mid + 0.65, yb, ww * 0.85, wh, r() < 0.3);
       } else if (fits(mid, ww)) windowAt(w, mid, yb, ww, wh, r() < 0.3);
+      // Fachwerk im Giebel: Rähm, Ständer und Streben in dunklem Holz
+      if (ph?.gable === 'fachwerk') {
+        const y0 = side, n = Math.max(2, Math.round(w.len / 1.1));
+        beam('beam', w, 0.1, y0, w.len - 0.1, y0, 0.03, 0.18);
+        for (let i = 1; i < n; i++) {
+          const sv = w.len * i / n, tv = topAt(w, sv) - 0.08;
+          if (tv > y0 + 0.4) beam('beam', w, sv, y0, sv, tv, 0.03, 0.14);
+          if (i % 2 && tv > y0 + 1.2) beam('beam', w, sv, y0 + 0.1, w.len * (i + 1) / n, Math.min(topAt(w, w.len * (i + 1) / n) - 0.1, y0 + 1.1), 0.032, 0.12);
+        }
+      }
+    }
+
+    // farbige Fläche an der Straßenseite (z. B. die gelbe Wand am dunklen Holzhaus)
+    if (street && ph.panel) {
+      const w = street, pw = Math.min(w.len * 0.6, 5.5), sv = w.len - pw / 2 - 0.3, g = ground(w, sv);
+      const top = Math.min(topAt(w, sv - pw / 2), topAt(w, sv + pw / 2), eave) - 0.3;
+      if (top > g + 1.2) box(hex(parseInt(ph.panel.slice(1), 16)), w, sv, (g + 0.25 + top) / 2, 0.03, pw, top - g - 0.25, 0.04);
+    }
+    // Gauben auf der Straßenseite: kleiner Kasten mit Fenster und flachem Dach in Dachfarbe
+    if (street && ph.dormers) {
+      const w = street, wallC = toneColor(ph.wall, COLORS.walls, 0xe3d8c2), roofC = toneColor(ph.roof, COLORS.roofs, COLORS.roof);
+      for (let i = 0; i < ph.dormers; i++) {
+        const sv = w.len * (i + 1) / (ph.dormers + 1), inset = 0.9;
+        const fx = w.ax + w.ux * sv - w.nx * inset, fz = w.az + w.uz * sv - w.nz * inset;
+        const y0 = roofY(fx, fz), yBack = roofY(fx - w.nx * 1.8, fz - w.nz * 1.8);
+        if (y0 == null || yBack == null || yBack < y0 + 0.9) continue;
+        const dw = 1.7, dh = Math.min(1.45, yBack - y0 + 0.2);
+        const d0 = -inset - 1.0;                       // Mitte des Kastens hinter der Wandflucht
+        box(hex(wallC), w, sv, y0 + dh / 2 - 0.15, d0, dw, dh + 0.3, 2.0);
+        box(hex(roofC), w, sv, y0 + dh + 0.06, d0 + 0.1, dw + 0.3, 0.12, 2.4);
+        const wd = { ...w, ax: w.ax - w.nx * inset, az: w.az - w.nz * inset };   // Fenster in der Front der Gaube
+        windowAt(wd, sv, y0 + 0.2, 0.9, Math.max(0.6, dh - 0.45), r() < 0.3);
+      }
     }
   }
   const two = { side: THREE.DoubleSide };
@@ -401,8 +520,10 @@ function buildWindows(list, parent) {
     lit: litWindows,
   });
   if (!mats.door0) WIN.door.forEach((c, i) => (mats['door' + i] = mat(c, two)));
+  if (!mats.beam) mats.beam = weathered(mat(0x3a2a20, two));
   for (const [key, pos] of Object.entries(parts)) {
     if (!pos.length) continue;
+    if (!mats[key] && key[0] === 'c') mats[key] = weathered(mat(parseInt(key.slice(1), 16), two));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
@@ -411,6 +532,39 @@ function buildWindows(list, parent) {
     parent.add(m);
   }
 }
+
+// ---------- Baumarten nach den Straßenfotos ----------
+// linde (große runde Krone), obst (klein, breit, heller), fichte (Kegel), thuja (schmale Säule),
+// mistel (lichte Krone mit Mistelkugeln, wie die kahlen Bäume auf den Novemberfotos).
+// Bäume, die auf den Fotos zu sehen sind, stehen in data/strassenfotos.json; sonst entlang der Straße nach Form, null = wie bisher.
+function treeKind(x, z, top, bottom, rad) {
+  if (!FOTO) return null;
+  let best = null, bd = 3;
+  for (const [tx, tz, kind] of FOTO.trees) {
+    const d = Math.hypot(tx - x, tz - z);
+    if (d < bd) { bd = d; best = kind; }
+  }
+  if (best) return best;
+  const p = nearStreet(x, z);
+  if (!p || p.d > FOTO.corridor) return null;
+  const hh = top - bottom;
+  if (rad <= 1.4 && hh > 3.5) return top > 10 ? 'fichte' : 'thuja';
+  if (top < 7.5 && rad >= 1.8) return 'obst';
+  return 'linde';
+}
+const TREE_TINT = { obst: 0x8bb05a, mistel: 0x7d9a4e };
+/** Nadelbaum der Höhe 1 und des Radius 1: vier gestufte Kegel übereinander */
+function spruceGeometry() {
+  const parts = [];
+  for (let i = 0; i < 4; i++) {
+    const y0 = i * 0.2, h = 0.42 - i * 0.03, rr = 1 - i * 0.22;
+    parts.push(new THREE.ConeGeometry(rr, h, 8).translate(0, y0 + h / 2, 0).toNonIndexed());
+  }
+  const g = mergeGeometries(parts);
+  g.computeVertexNormals();
+  return g;
+}
+const MISTEL = 0x6f7f38;
 
 // ---------- Bäume und Büsche: Kronen aus vielen Laubkarten um einen dunklen Kern ----------
 function buildTrees() {
@@ -433,18 +587,39 @@ function buildTrees() {
   for (let i = 0; i < cp.count; i++) { const k = 0.75 + 0.5 * Math.abs(Math.sin(cp.getX(i) * 5.1 + cp.getY(i) * 3.7 + cp.getZ(i) * 4.3)); cp.setXYZ(i, cp.getX(i) * k, cp.getY(i) * k, cp.getZ(i) * k); }
   coreGeo.computeVertexNormals();
   const cores = new THREE.InstancedMesh(coreGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), M.trees.length + M.bushes.length);
-  const trunks = [];
+  const trunks = [], spruces = [], balls = [];
   let ci = 0;
   const out = new THREE.Vector3();
   M.trees.forEach(([x, z, g, bottom, top, rad], i) => {
+    const kind = treeKind(x, z, top, bottom, rad);
     const hh = Math.max(1.5, top - bottom);
-    const cy = g + bottom + hh * 0.5, ry = hh * 0.55;
-    const tint = COLORS.crowns[Math.floor(r() * COLORS.crowns.length)];
+    if (kind === 'fichte' || kind === 'thuja') {
+      // Nadelbaum: gestufte Kegel (Fichte) bzw. schmale Säule (Thuja), dunkles Grün
+      const thuja = kind === 'thuja', rr = thuja ? Math.min(rad, 1.1) : rad * 0.85, h = top - (thuja ? 0.3 : 1.2);
+      spruces.push({ x, z, g: g + (thuja ? 0.3 : 1.2), h, rr, thuja, tint: r() });
+      blobs.push({ x, y: g + top * 0.5, z, rx: rr * 0.8, ry: top * 0.5, rz: rr * 0.8 });
+      const tr = 0.1 + top * 0.01;
+      trunks.push(new THREE.CylinderGeometry(tr * 0.7, tr, 1.6, 7).translate(x, g + 0.6, z));
+      trunkCols.push({ x, z, r: tr, top: g + 1.4 });
+      return;
+    }
+    const sparse = kind === 'mistel';
+    const cy = g + bottom + hh * 0.5, ry = hh * (kind === 'obst' ? 0.48 : 0.55);
+    const tint = TREE_TINT[kind] ?? COLORS.crowns[Math.floor(r() * COLORS.crowns.length)];
     m.compose(v.set(x, cy, z), q.identity(), s.set(rad * 0.52, ry * 0.55, rad * 0.52));
     blobs.push({ x, y: cy, z, rx: rad * 0.8, ry: ry * 0.85, rz: rad * 0.8 });
+    if (sparse) m.compose(v.set(x, cy, z), q.identity(), s.set(rad * 0.3, ry * 0.35, rad * 0.3));
     cores.setMatrixAt(ci, m);
     cores.setColorAt(ci++, c.setHex(tint).multiplyScalar(0.38));
-    const n = Math.round(THREE.MathUtils.clamp(rad * rad * hh * 1.3, 60, 700) * Q.leaves);
+    const n = Math.round(THREE.MathUtils.clamp(rad * rad * hh * 1.3, 60, 700) * Q.leaves * (sparse ? 0.4 : 1));
+    if (sparse) {
+      // Mistelkugeln oben in der Krone
+      const nb = 3 + Math.floor(r() * 4);
+      for (let k = 0; k < nb; k++) {
+        const a = r() * Math.PI * 2, d = rad * (0.3 + r() * 0.5);
+        balls.push([x + Math.cos(a) * d, cy + ry * (r() * 0.7 - 0.05), z + Math.sin(a) * d, 0.28 + r() * 0.22]);
+      }
+    }
     for (let k = 0; k < n; k++) {
       // Punkt nahe der Oberfläche eines Ellipsoids, oben dichter
       const u = r() * 2 - 1, a = r() * Math.PI * 2, rr = 0.62 + 0.38 * Math.cbrt(r());
@@ -458,8 +633,8 @@ function buildTrees() {
     const th = bottom + hh * 0.45, tr = 0.12 + top * 0.012;
     trunks.push(new THREE.CylinderGeometry(tr * 0.7, tr, th, 7).translate(x, g + th / 2 - 0.2, z));
     trunkCols.push({ x, z, r: tr, top: g + th });
-    for (let k = 0; k < 3; k++) {
-      const a = r() * Math.PI * 2, len = rad * 0.7;
+    for (let k = 0; k < (sparse ? 6 : 3); k++) {
+      const a = r() * Math.PI * 2, len = rad * (sparse ? 0.85 : 0.7);
       const br = new THREE.CylinderGeometry(tr * 0.25, tr * 0.45, len, 5).translate(0, len / 2, 0)
         .rotateZ(0.9 + r() * 0.4).rotateY(a).translate(x, g + th * (0.75 + r() * 0.25), z);
       trunks.push(br);
@@ -483,6 +658,23 @@ function buildTrees() {
   cores.count = ci;
   console.info('Laubkarten', cards.length);
   add(cores);
+  // Fichten als gestufte Kegel, Thujen als schmale, oben runde Säulen
+  for (const thuja of [false, true]) {
+    const list = spruces.filter((t) => t.thuja === thuja);
+    if (!list.length) continue;
+    const geo = thuja ? new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0).scale(1, 0.5, 1) : spruceGeometry();
+    const sp = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), list.length);
+    list.forEach((t, k) => {
+      sp.setMatrixAt(k, m.compose(v.set(t.x, t.g, t.z), q.identity(), s.set(t.rr, t.h, t.rr)));
+      sp.setColorAt(k, c.setHex(thuja ? 0x3f5a30 : [0x34502e, 0x3b5733, 0x2f4a2a][Math.floor(t.tint * 3)]));
+    });
+    add(sp);
+  }
+  if (balls.length) {
+    const bm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: MISTEL, flatShading: true }), balls.length);
+    balls.forEach(([x, y, z, rr], k) => bm.setMatrixAt(k, m.compose(v.set(x, y, z), q.identity(), s.set(rr, rr * 0.85, rr))));
+    add(bm);
+  }
   const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafMat, cards.length);
   cards.forEach(([mm, cc], k) => { leaves.setMatrixAt(k, mm); leaves.setColorAt(k, cc); });
   leaves.computeBoundingSphere();
@@ -807,6 +999,114 @@ function buildStreet() {
     if (kind === 'glass') scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: COLORS.glass, transparent: true, opacity: 0.3 })));
     else add(new THREE.Mesh(g, kind === 'fence' || kind === 'wood' ? weathered(mat(colors[kind])) : mat(colors[kind])));
   }
+}
+
+// ---------- Dinge von den Straßenfotos: Schilder, Fahrradbügel, Hecke, Laternen, Findlinge, Mauern, Zäune ----------
+function buildPhotoExtras() {
+  if (!FOTO) return;
+  const parts = new Map();          // Farbe → Geometrien
+  const put = (color, g) => { if (!parts.has(color)) parts.set(color, []); parts.get(color).push(g.index ? g.toNonIndexed() : g); };
+  const box = (color, w, h, d, x, y, z, yaw = 0) => put(color, new THREE.BoxGeometry(w, h, d).rotateY(yaw).translate(x, y, z));
+  const cyl = (color, r, h, x, y, z) => put(color, new THREE.CylinderGeometry(r, r, h, 8).translate(x, y, z));
+  const gy = (x, z) => terrainHeight(x, z) ?? groundLevel;
+  const C = (v) => parseInt(v.slice(1), 16);
+  const METAL = 0x5d6266, POLE = 0x9aa0a4;
+  // Linie in Stücke von etwa step Metern teilen: [x, z, yaw entlang der Linie]
+  const along = (line, step) => {
+    const out = [];
+    for (let k = 0; k + 1 < line.length; k++) {
+      const [x0, z0] = line[k], [x1, z1] = line[k + 1], len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / step));
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
+      for (let i = 0; i < n; i++) out.push([x0 + (x1 - x0) * (i + 0.5) / n, z0 + (z1 - z0) * (i + 0.5) / n, yaw, len / n]);
+    }
+    return out;
+  };
+  const r = makeRng(77);
+  const signFace = (draw) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    draw(cv.getContext('2d'));
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+  };
+  for (const o of FOTO.objects) {
+    if (o.type === 'tempo30' || o.type === 'schild') {
+      const [x, z] = o.at, y = gy(x, z);
+      cyl(POLE, 0.035, 2.5, x, y + 1.25, z);
+      const face = o.type === 'tempo30'
+        ? signFace((g) => {
+          g.fillStyle = '#d22b25'; g.beginPath(); g.arc(32, 32, 31, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#ffffff'; g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#111111'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('30', 32, 34);
+        })
+        : signFace((g) => { g.fillStyle = o.color || '#e8d23a'; g.fillRect(4, 10, 56, 44); g.fillStyle = '#333'; g.fillRect(12, 22, 40, 5); g.fillRect(12, 34, 28, 5); });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), face);
+      // Schild schaut den Autos entgegen (gegen die Fahrtrichtung)
+      plate.position.set(x, y + 2.15, z);
+      plate.rotation.y = o.yaw + Math.PI;
+      plate.castShadow = true;
+      scene.add(plate);
+    } else if (o.type === 'fahrradbuegel') {
+      const [x0, z0] = o.at, sx = Math.sin(o.yaw), sz = Math.cos(o.yaw);
+      for (let i = 0; i < (o.n || 1); i++) {
+        const x = x0 + sx * i * 1.1, z = z0 + sz * i * 1.1, y = gy(x, z);
+        // Bügel quer zur Straße: zwei Pfosten und ein Bogen oben
+        const qx = Math.cos(o.yaw) * 0.4, qz = -Math.sin(o.yaw) * 0.4;
+        cyl(POLE, 0.03, 0.8, x + qx, y + 0.4, z + qz);
+        cyl(POLE, 0.03, 0.8, x - qx, y + 0.4, z - qz);
+        box(POLE, 0.06, 0.06, 0.8, x, y + 0.82, z, o.yaw + Math.PI / 2);
+      }
+    } else if (o.type === 'hecke') {
+      for (const [x, z, yaw, len] of along(o.line, 1.5)) {
+        const y = gy(x, z), h = o.h * (0.9 + r() * 0.2), w = 0.85 + r() * 0.3;
+        box(0x3b5a2c, w, h, len + 0.1, x, y + h / 2, z, yaw);
+        put(0x45662f, new THREE.IcosahedronGeometry(1, 0).scale(w * 0.6, 0.35, len * 0.45).rotateY(yaw + r() * 0.3).translate(x, y + h, z));
+        blobs.push({ x, y: y + h / 2, z, rx: 0.8, ry: h / 2, rz: 0.8, bush: true });
+      }
+    } else if (o.type === 'laterne') {
+      // einarmige Laterne mit Glockenschirm, der Arm zeigt zur Straße
+      const [x, z] = o.at, y = gy(x, z), p = nearStreet(x, z);
+      const a = p && p.d > 0.3 ? Math.atan2(p.x - x, p.z - z) : o.yaw;
+      const ex = x + Math.sin(a) * 0.9, ez = z + Math.cos(a) * 0.9;
+      cyl(METAL, 0.065, 4.6, x, y + 2.3, z);
+      box(METAL, 0.05, 0.05, 0.95, (x + ex) / 2, y + 4.62, (z + ez) / 2, a);
+      put(METAL, new THREE.ConeGeometry(0.26, 0.32, 10).translate(ex, y + 4.42, ez));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 6), lampGlow.material);
+      bulb.position.set(ex, y + 4.27, ez);
+      scene.add(bulb);
+      // ohne eigenes Licht: jedes weitere Punktlicht kostet ohne Grafikkarte spürbar
+    } else if (o.type === 'findlinge') {
+      let k = 0;
+      for (const [x, z] of along(o.line, 2.4)) {
+        const y = gy(x, z), rr = 0.32 + r() * 0.25;
+        const g = new THREE.DodecahedronGeometry(1, 0).scale(rr * 1.2, rr * 0.75, rr).rotateY(r() * 3).translate(x, y + rr * 0.35, z);
+        put(C(o.colors[k++ % o.colors.length]), g);
+      }
+    } else if (o.type === 'steinmauer') {
+      for (const [x, z, yaw, len] of along(o.line, 2)) {
+        const y = gy(x, z);
+        box(0x8b8478, 0.5, o.h + 0.2, len + 0.05, x, y + (o.h - 0.2) / 2, z, yaw);
+        if (o.rail) {
+          box(0x7a6150, 0.1, 0.6, 0.1, x, y + o.h + 0.3, z);
+          box(0x7a6150, 0.07, 0.09, len + 0.05, x, y + o.h + 0.55, z, yaw);
+        }
+      }
+    } else if (o.type === 'lattenzaun' || o.type === 'gitterzaun') {
+      const iron = o.type === 'gitterzaun', col = iron ? 0x26282a : C(o.color || '#8f8a80');
+      let run = 0;
+      for (const [x, z, yaw, len] of along(o.line, 0.5)) {
+        const y = gy(x, z);
+        box(col, iron ? 0.025 : 0.08, o.h, iron ? 0.025 : 0.02, x, y + o.h / 2, z, yaw + Math.PI / 2);
+        if (iron) box(col, 0.025, o.h, 0.025, x + Math.sin(yaw) * len / 2, y + o.h / 2, z + Math.cos(yaw) * len / 2);
+        box(col, 0.04, 0.06, len, x, y + o.h * 0.25, z, yaw);
+        box(col, 0.04, 0.06, len, x, y + o.h * 0.85, z, yaw);
+        run += len;
+        if (run > 3) { run = 0; box(C(o.pillars), 0.42, o.h + 0.25, 0.42, x, y + (o.h + 0.25) / 2, z); }
+      }
+    }
+  }
+  for (const [color, list] of parts) add(new THREE.Mesh(mergeGeometries(list), weathered(mat(color))));
 }
 
 // ---------- Stimmung und Grafikstufe ----------

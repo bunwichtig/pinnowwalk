@@ -14,6 +14,7 @@ const SOIL = [0x4f7032, 0x7d8a4a, 0x8a7656, 0xa89c84, 0x8f8b84, 0x3f5229, 0x3d66
 const ROAD_COLORS = [0x77767a, 0x8f8b84, 0xa8997a, 0x86735a];      // Asphalt, Pflaster, Sand/Schotter, Erdweg
 const CROWNS = [0x5f8a3e, 0x6a9446, 0x527a36, 0x77a050, 0x4a6e32, 0x688c44];
 const CONIFER = [0x3d5a34, 0x46633a, 0x36502e];
+const KIND_TINT = { obst: 0x8bb05a, mistel: 0x7d9a4e, linde: 0x5f8a3e };
 const TRUNK = 0x5a4636;
 const CELL = 8;                    // Raster für Stämme und Kronen (Kollision)
 
@@ -121,8 +122,11 @@ export async function makeGemeinde(env) {
       t.houseEntries = env.houseEntries(d.houses);
       const r = makeRng(t.i * 1000 + t.j);
       t.trees = d.trees.map(([x, z, g, bottom, top, rad]) => {
-        const hh = Math.max(1.5, top - bottom), conifer = r() < 0.22 && top > 9;
-        const tr = { x, z, g, bottom, top, rad: conifer ? rad * 0.7 : rad, hh, conifer, cy: g + bottom + hh * 0.5, ry: hh * 0.55, tint: r() };
+        // Baumart nach den Straßenfotos (env.treeKind), sonst zufällig ein Teil Nadelbäume
+        const kind = env.treeKind?.(x, z, top, bottom, rad) ?? null, roll = r();
+        const conifer = kind ? kind === 'fichte' || kind === 'thuja' : roll < 0.22 && top > 9;
+        const hh = Math.max(1.5, top - bottom);
+        const tr = { x, z, g, bottom, top, rad: kind === 'thuja' ? Math.min(rad, 1.1) : conifer ? rad * 0.7 : rad, hh, conifer, kind, cy: g + bottom + hh * 0.5, ry: hh * 0.55, tint: r() };
         putGrid(t, 'trunks', { x, z, r: 0.12 + top * 0.012, top: g + bottom + hh * 0.45 });
         putGrid(t, 'blobs', { x, y: tr.cy, z, rx: tr.rad * 0.8, ry: tr.ry * 0.85, rz: tr.rad * 0.8 });
         return tr;
@@ -313,6 +317,8 @@ export async function makeGemeinde(env) {
   const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
   const barkMat = new THREE.MeshLambertMaterial({ color: TRUNK });
   const leafMat = leafMaterial(leafTexture());
+  const ballGeo = new THREE.IcosahedronGeometry(1, 1);
+  const mistMat = new THREE.MeshLambertMaterial({ color: 0x6f7f38, flatShading: true });
 
   function buildTrees(t, fine) {
     const out = new THREE.Group();
@@ -322,8 +328,9 @@ export async function makeGemeinde(env) {
       const crowns = new THREE.InstancedMesh(fine ? crownGeo : crownLow, crownMat, leafy.length + t.bushes.length);
       let k = 0;
       for (const tr of leafy) {
-        crowns.setMatrixAt(k, m.compose(v.set(tr.x, tr.cy, tr.z), q.identity(), s.set(tr.rad, tr.ry, tr.rad)));
-        crowns.setColorAt(k++, c.setHex(CROWNS[Math.floor(tr.tint * CROWNS.length)]).multiplyScalar(0.72));
+        const f = tr.kind === 'mistel' && fine ? 0.45 : 1;          // Mistelbäume: lichte Krone, Äste sichtbar
+        crowns.setMatrixAt(k, m.compose(v.set(tr.x, tr.cy, tr.z), q.identity(), s.set(tr.rad * f, tr.ry * f, tr.rad * f)));
+        crowns.setColorAt(k++, c.setHex(KIND_TINT[tr.kind] ?? CROWNS[Math.floor(tr.tint * CROWNS.length)]).multiplyScalar(0.72));
       }
       for (const b of t.bushes) {
         crowns.setMatrixAt(k, m.compose(v.set(b.x, b.g + b.hh * 0.5, b.z), q.identity(), s.set(0.95, b.hh * 0.5, 0.95)));
@@ -336,12 +343,31 @@ export async function makeGemeinde(env) {
     if (pines.length) {
       const cones = new THREE.InstancedMesh(coneGeo, crownMat, pines.length);
       pines.forEach((tr, k) => {
-        cones.setMatrixAt(k, m.compose(v.set(tr.x, tr.cy, tr.z), q.identity(), s.set(tr.rad, tr.hh * 0.5, tr.rad)));
-        cones.setColorAt(k, c.setHex(CONIFER[Math.floor(tr.tint * CONIFER.length)]));
+        // Thuja: schmale Säule bis fast zum Boden
+        if (tr.kind === 'thuja') cones.setMatrixAt(k, m.compose(v.set(tr.x, tr.g + tr.top * 0.5, tr.z), q.identity(), s.set(tr.rad, tr.top * 0.55, tr.rad)));
+        else cones.setMatrixAt(k, m.compose(v.set(tr.x, tr.cy, tr.z), q.identity(), s.set(tr.rad, tr.hh * 0.5, tr.rad)));
+        cones.setColorAt(k, c.setHex(tr.kind === 'thuja' ? 0x3f5a30 : CONIFER[Math.floor(tr.tint * CONIFER.length)]));
       });
       cones.castShadow = cones.receiveShadow = true;
       cones.computeBoundingSphere();
       out.add(cones);
+    }
+    const mist = fine ? t.trees.filter((q) => q.kind === 'mistel') : [];
+    if (mist.length) {
+      // Mistelkugeln, fest pro Baum gewürfelt
+      const balls = [];
+      for (const tr of mist) {
+        const rr = makeRng(Math.round(tr.x * 31 + tr.z * 17));
+        for (let i = 0, n = 3 + Math.floor(rr() * 4); i < n; i++) {
+          const a = rr() * Math.PI * 2, d = tr.rad * (0.3 + rr() * 0.5);
+          balls.push([tr.x + Math.cos(a) * d, tr.cy + tr.ry * (rr() * 0.7 - 0.05), tr.z + Math.sin(a) * d, 0.28 + rr() * 0.22]);
+        }
+      }
+      const bm = new THREE.InstancedMesh(ballGeo, mistMat, balls.length);
+      balls.forEach(([x, y, z, rr], k) => bm.setMatrixAt(k, m.compose(v.set(x, y, z), q.identity(), s.set(rr, rr * 0.85, rr))));
+      bm.castShadow = true;
+      bm.computeBoundingSphere();
+      out.add(bm);
     }
     if (t.trees.length) {
       const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, t.trees.length);
@@ -370,8 +396,8 @@ export async function makeGemeinde(env) {
       cards.setColorAt(k++, c.setHex(tint).multiplyScalar(light));
     };
     for (const tr of list) {
-      const tint = CROWNS[Math.floor(tr.tint * CROWNS.length)];
-      for (let i = 0; i < per; i++) {
+      const tint = KIND_TINT[tr.kind] ?? CROWNS[Math.floor(tr.tint * CROWNS.length)];
+      for (let i = 0, nn = tr.kind === 'mistel' ? Math.ceil(per * 0.4) : per; i < nn; i++) {
         const u = r() * 2 - 1, a = r() * Math.PI * 2, rr = 0.75 + 0.3 * r(), sq = Math.sqrt(1 - u * u);
         o.set(Math.cos(a) * sq, u, Math.sin(a) * sq);
         card(tr.x + o.x * tr.rad * rr, tr.cy + o.y * tr.ry * rr, tr.z + o.z * tr.rad * rr, r.range(1.6, 2.6) * Math.min(1.3, 0.6 + tr.rad * 0.2), tint, 0.85 + 0.5 * (o.y * 0.5 + 0.5));
