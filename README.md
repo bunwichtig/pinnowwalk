@@ -27,6 +27,15 @@
   - **Fenster und Türen** (`buildWindows` in `js/dorf.js`): an jedem LoD2-Haus wenige Fenster in unterschiedlicher Größe,
     nicht im Raster, mit Rahmen, Sprossen, Fensterbank; Klinkerhäuser mit dunkelbraunen Rahmen und Stichbogen, Giebelfenster,
     eine Haustür mit Stufe je Wohnhaus. Wände, an die ein Nachbarhaus grenzt, bleiben zu. Abends brennt in manchen Fenstern Licht.
+  - **Dorfstraße nach Straßenfotos** (`data/strassenfotos.json`): Entlang der fotografierten 300 m Dorfstraße (vom Ortseingang
+    bis hinter die Kirche) sind 21 Häuser, 34 Bäume und die Dinge am Rand nach Fotos von Panoramax gestaltet, stilisiert und nach
+    Augenmaß, ohne Fototexturen. Je LoD2-Haus-ID: Wand (`brick` oder Farbe), Dach (`tile`, `dark`, `moss` oder Farbe), Fensterrahmen,
+    Haustür zur Straße, Gauben, Fachwerkgiebel, alte Sprossenfenster oder Kirchenfenster, farbige Wandfläche. Die Straßenseite eines
+    Hauses ergibt sich aus der Fotostrecke (`street`). Häuser ohne Eintrag behalten die Regeln. Baumarten: `linde`, `obst`, `fichte`,
+    `thuja`, `mistel` (lichte Krone mit Mistelkugeln); Bäume ohne Eintrag im Streifen von 35 m an der Straße bekommen ihre Art nach
+    der Form aus dem nDOM, alle übrigen bleiben wie bisher. Dazu Tempo-30-Schild, Fahrradbügel, Hecke, einarmige Laternen, gelbe
+    Findlinge, Feldsteinmauern, Latten- und Eisenzaun. Weitere Straßen folgen mit eigenen Handyfotos (jedes Haus einmal schräg von
+    vorn, mit Standort). Google Street View wird nicht verwendet (die Nutzungsbedingungen verbieten Abzeichnen und 3D-Modelle).
   - **Spiel** (`js/together.js`): Jeder gegen jeden oder Team Rot gegen Blau, Runden 3/5/10 Minuten (15 Treffer gewinnen
     vorzeitig), 3 Lebenspunkte, Kopftreffer zählen doppelt, nach 4 s ohne Treffer kommt Leben zurück, 3 s raus und
     Neustart an einem freien Ort (im Team in der eigenen Hälfte). Countdown, Trefferliste (`Tab` groß), Meldungen, Endwertung.
@@ -62,3 +71,7 @@ python3 tools/build_data.py
 ## Datenquellen
 Geobasisdaten des LAiV M-V: **© GeoBasis-DE/M-V 2026** (ALKIS, DGM1, nDOM, LoD2), frei nutzbar mit Quellenvermerk,
 Bezug über [GeoPortal.MV](https://www.geoportal-mv.de) bzw. www.geodaten-mv.de.
+
+Straßenfotos der Dorfstraße (Vorlage für Häuser, Bäume und Dinge in `data/strassenfotos.json`): Fotograf „!i!“,
+[Panoramax](https://api.panoramax.xyz/api/collections/61bd2b9b-8f48-4135-a65a-fc1b1dc9f977) (Instanz panoramax.openstreetmap.fr),
+15.11.2025, Lizenz [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Die Fotos selbst sind nicht im Spiel.
